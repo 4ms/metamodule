@@ -1,5 +1,6 @@
 #pragma once
 #include "page_args.hh"
+#include "patch/patch_data.hh"
 #include "patch_file/patch_location.hh"
 #include "util/circular_stack.hh"
 #include <array>
@@ -54,6 +55,27 @@ public:
 
 	uint32_t get_active_knobset() {
 		return _active_knobset_id;
+	}
+
+	// Call after a knob set was removed from a patch (higher knob sets shifted down).
+	// Re-indexes the active knob set (if it's the playing patch) and the knob sets
+	// referenced by the page history, so they still refer to the same knob sets.
+	// References to the removed knob set now refer to the one before it.
+	void knobset_removed(std::optional<PatchLocHash> patch_loc_hash, uint32_t removed_id, bool is_playing_patch) {
+		if (is_playing_patch)
+			_active_knobset_id = PatchData::knobset_id_after_removal(_active_knobset_id, removed_id);
+
+		if (!patch_loc_hash.has_value())
+			return;
+
+		auto reindex = [&](PageHistory &state) {
+			auto &args = state.args;
+			if (args.patch_loc_hash == patch_loc_hash && args.view_knobset_id.has_value())
+				args.view_knobset_id = PatchData::knobset_id_after_removal(*args.view_knobset_id, removed_id);
+		};
+
+		_page_history.for_each(reindex);
+		reindex(_current_state);
 	}
 
 	// Associates a pointer to a Page with an id

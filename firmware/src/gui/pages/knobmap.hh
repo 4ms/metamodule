@@ -8,6 +8,7 @@
 #include "gui/pages/keyboard_entry.hh"
 #include "gui/pages/knob_arc.hh"
 #include "gui/pages/page_list.hh"
+#include "gui/pages/remove_empty_knobset.hh"
 #include "gui/slsexport/meta5/ui.h"
 #include "gui/slsexport/ui_local.h"
 #include "gui/styles.hh"
@@ -404,13 +405,26 @@ private:
 				if (!ok)
 					return;
 
-				page->patch_mod_queue.put(RemoveMapping{.map = page->map, .set_id = page->view_set_idx});
+				bool is_playing = page->patch_is_playing(page->args.patch_loc_hash);
+
+				if (is_playing)
+					page->patch_mod_queue.put(RemoveMapping{.map = page->map, .set_id = page->view_set_idx});
 				page->patches.mark_view_patch_modified();
 
-				if (!page->patch->remove_mapping(page->view_set_idx, page->map))
+				if (!page->patch->remove_mapping(page->view_set_idx, page->map)) {
 					pr_err("Could not delete mapping\n");
-				else
-					page->page_list.request_last_page();
+					return;
+				}
+
+				// Removing the last mapping in a knob set removes the knob set
+				remove_knobset_if_empty(*page->patch,
+										page->view_set_idx,
+										page->args.patch_loc_hash,
+										is_playing,
+										page->patch_mod_queue,
+										page->page_list);
+
+				page->page_list.request_last_page();
 			},
 			"Are you sure you want to delete this mapping?",
 			"Trash");

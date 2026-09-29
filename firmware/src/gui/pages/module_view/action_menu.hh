@@ -9,6 +9,7 @@
 #include "gui/pages/module_view/automap.hh"
 #include "gui/pages/module_view/expander_popup.hh"
 #include "gui/pages/page_list.hh"
+#include "gui/pages/remove_empty_knobset.hh"
 #include "gui/pages/roller_popup.hh"
 #include "gui/slsexport/meta5/ui.h"
 #include "gui/slsexport/ui_local.h"
@@ -266,6 +267,13 @@ private:
 		if (delete_state == DeleteState::TryRequest) {
 			patches.get_view_patch()->remove_module(module_idx);
 			patch_playloader.remove_module(module_idx);
+
+			// Remove any knob sets that only had mappings to the removed module
+			remove_empty_knobsets(*patches.get_view_patch(),
+								  patches.get_view_patch_loc_hash(),
+								  is_patch_playing,
+								  patch_mod_queue,
+								  page_list);
 
 			page_list.remove_history_matching_args(PageArguments{.module_id = module_idx});
 			page_list.request_new_page_no_history(PageId::PatchView,

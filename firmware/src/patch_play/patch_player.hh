@@ -226,6 +226,7 @@ public:
 	void add_mapped_knob(uint32_t knobset_id, const MappedKnob &map);
 	void edit_mapped_knob(uint32_t knobset_id, const MappedKnob &map);
 	void remove_mapped_knob(uint32_t knobset_id, const MappedKnob &map);
+	bool remove_knobset_if_empty(uint32_t knobset_id);
 	void add_midi_mapped_knob(const MappedKnob &map);
 	void add_internal_cable(Jack in, Jack out);
 	void add_injack_mapping(uint32_t panel_jack_id, Jack jack);
@@ -963,6 +964,14 @@ public:
 
 	auto const &get_knobconns() {
 		return knob_maps;
+	}
+
+	unsigned get_active_knob_set() const {
+		return active_knob_set;
+	}
+
+	auto const &get_knob_sets() {
+		return pd.knob_sets;
 	}
 
 	auto const &get_int_cables() {

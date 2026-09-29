@@ -133,6 +133,9 @@ void ModuleViewPage::handle_encoder_back_removal() {
 		remove_mappings(module_id, param_id, PatchData::MIDIKnobSet);
 		remove_mappings(module_id, param_id, active_knobset);
 
+		// Removing the last mapping in a knob set removes the knob set
+		module_mods.put(RemoveKnobSetIfEmpty{.set_id = active_knobset});
+
 	} else if (is_input_jack) {
 		// Remove Input jack mappings
 		module_jack = {.module_id = (uint16_t)current_element->gui_element.module_idx,
@@ -185,9 +188,11 @@ void ModuleViewPage::perform_knob_assign(uint16_t knob_id, const DrawnElement *e
 
 	// Check to see if the knob is already mapped to this parameter
 	// Ignore it if so
-	for (auto const &mapping : patch->knob_sets[active_knobset].set) {
-		if (mapping.panel_knob_id == knob_id && mapping.module_id == module_id && mapping.param_id == param_id) {
-			return;
+	if (active_knobset < patch->knob_sets.size()) {
+		for (auto const &mapping : patch->knob_sets[active_knobset].set) {
+			if (mapping.panel_knob_id == knob_id && mapping.module_id == module_id && mapping.param_id == param_id) {
+				return;
+			}
 		}
 	}
 

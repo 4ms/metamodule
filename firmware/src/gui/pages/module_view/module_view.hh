@@ -379,6 +379,15 @@ struct ModuleViewPage : PageBase {
 							   patch->remove_mapping(mod.set_id, mod.map);
 							   refresh = true;
 						   },
+						   [&, this](RemoveKnobSetIfEmpty &mod) {
+							   if (patch->remove_knobset_if_empty(mod.set_id)) {
+								   page_list.knobset_removed(args.patch_loc_hash, mod.set_id, is_patch_playloaded);
+								   if (args.view_knobset_id)
+									   args.view_knobset_id =
+										   PatchData::knobset_id_after_removal(*args.view_knobset_id, mod.set_id);
+							   }
+							   refresh = true;
+						   },
 						   [&, this](SetModuleBypass &mod) {
 							   patch->set_module_bypassed(mod.module_id, mod.bypassed);
 							   refresh = true;

@@ -175,3 +175,93 @@ TEST_CASE("Push arguments") {
 	CHECK(pwa->args->patch_loc == std::nullopt);
 	CHECK(pwa->args->module_id == std::nullopt);
 }
+
+TEST_CASE("knobset_removed re-indexes the active knobset and page history") {
+	PageBase patchview{PageId::PatchView};
+	PageBase knobsetview{PageId::KnobSetView};
+	PageBase knobmap{PageId::KnobMap};
+	PageList page_list;
+	page_list.register_page(&patchview, patchview.id);
+	page_list.register_page(&knobsetview, knobsetview.id);
+	page_list.register_page(&knobmap, knobmap.id);
+
+	PatchLocHash this_patch{"this.yml", Volume::SDCard};
+	PatchLocHash other_patch{"other.yml", Volume::SDCard};
+
+	// Other patch -> this patch (knobset 3) -> knobset 1 -> knobset 2 -> KnobMap (knobset 2)
+	page_list.request_initial_page(PageId::PatchView, {.patch_loc_hash = other_patch, .view_knobset_id = 3});
+	page_list.request_new_page(PageId::PatchView, {.patch_loc_hash = this_patch, .view_knobset_id = 3});
+	page_list.request_new_page(PageId::KnobSetView, {.patch_loc_hash = this_patch, .view_knobset_id = 1});
+	page_list.request_new_page(PageId::KnobSetView, {.patch_loc_hash = this_patch, .view_knobset_id = 2});
+	page_list.request_new_page(PageId::KnobMap, {.patch_loc_hash = this_patch, .view_knobset_id = 2});
+
+	SUBCASE("Playing patch") {
+		page_list.set_active_knobset(3);
+
+		page_list.knobset_removed(this_patch, 2, true);
+
+		// Active knobset was above the removed one, so it moves down
+		CHECK(page_list.get_active_knobset() == 2);
+
+		// Current page: was viewing the removed knobset, now views the one before it
+		auto pwa = page_list.get_requested_page();
+		REQUIRE(pwa);
+		CHECK(pwa->args->view_knobset_id == 1);
+
+		CHECK(page_list.request_last_page());
+		pwa = page_list.get_requested_page();
+		CHECK(pwa->page == &knobsetview);
+		CHECK(pwa->args->view_knobset_id == 1);
+
+		// Below the removed knobset: unchanged
+		CHECK(page_list.request_last_page());
+		pwa = page_list.get_requested_page();
+		CHECK(pwa->page == &knobsetview);
+		CHECK(pwa->args->view_knobset_id == 1);
+
+		// Above the removed knobset: moves down
+		CHECK(page_list.request_last_page());
+		pwa = page_list.get_requested_page();
+		CHECK(pwa->page == &patchview);
+		CHECK(pwa->args->patch_loc_hash == this_patch);
+		CHECK(pwa->args->view_knobset_id == 2);
+
+		// Other patches are not touched
+		CHECK(page_list.request_last_page());
+		pwa = page_list.get_requested_page();
+		CHECK(pwa->args->patch_loc_hash == other_patch);
+		CHECK(pwa->args->view_knobset_id == 3);
+	}
+
+	SUBCASE("Active knobset below the removed one is unchanged") {
+		page_list.set_active_knobset(1);
+		page_list.knobset_removed(this_patch, 2, true);
+		CHECK(page_list.get_active_knobset() == 1);
+	}
+
+	SUBCASE("Removing the active knobset activates the one before it") {
+		page_list.set_active_knobset(2);
+		page_list.knobset_removed(this_patch, 2, true);
+		CHECK(page_list.get_active_knobset() == 1);
+	}
+
+	SUBCASE("Non-playing patch does not change the active knobset") {
+		page_list.set_active_knobset(3);
+		page_list.knobset_removed(this_patch, 2, false);
+		CHECK(page_list.get_active_knobset() == 3);
+
+		// ...but history is still re-indexed
+		auto pwa = page_list.get_requested_page();
+		REQUIRE(pwa);
+		CHECK(pwa->args->view_knobset_id == 1);
+	}
+
+	SUBCASE("MIDI knobset id is not re-indexed") {
+		page_list.request_new_page(PageId::KnobMap,
+								   {.patch_loc_hash = this_patch, .view_knobset_id = PatchData::MIDIKnobSet});
+		page_list.knobset_removed(this_patch, 1, true);
+		auto pwa = page_list.get_requested_page();
+		REQUIRE(pwa);
+		CHECK(pwa->args->view_knobset_id == PatchData::MIDIKnobSet);
+	}
+}

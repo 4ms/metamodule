@@ -61,6 +61,24 @@ void PatchPlayer::remove_mapped_knob(uint32_t knobset_id, const MappedKnob &map)
 	}
 }
 
+bool PatchPlayer::remove_knobset_if_empty(uint32_t knobset_id) {
+	if (!pd.remove_knobset_if_empty(knobset_id))
+		return false;
+
+	// The removed knob set's cached maps are empty: rotate them to the end
+	// so the higher knob sets shift down to match pd.knob_sets
+	auto removed = std::next(knob_maps.begin(), knobset_id);
+	std::rotate(removed, std::next(removed), knob_maps.end());
+
+	// Keep the same knob set active, or if the active one was removed then activate the one before it
+	bool removed_active = active_knob_set == knobset_id;
+	active_knob_set = PatchData::knobset_id_after_removal(active_knob_set, knobset_id);
+	if (removed_active)
+		catchup_manager.reset(modules, knob_maps[active_knob_set]);
+
+	return true;
+}
+
 void PatchPlayer::add_midi_mapped_knob(const MappedKnob &map) {
 	if (pd.add_update_midi_map(map)) {
 		midi.cache_knob_map(map, param_num_positions(map));

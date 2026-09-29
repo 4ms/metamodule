@@ -5,6 +5,7 @@
 #include "gui/pages/base.hh"
 #include "gui/pages/page_list.hh"
 #include "gui/pages/plugin_popup.hh"
+#include "gui/pages/remove_empty_knobset.hh"
 #include "gui/pages/tags.hh"
 #include "gui/slsexport/meta5/ui.h"
 #include "src/core/lv_obj_pos.h"
@@ -401,6 +402,16 @@ private:
 					auto module_id = args.module_id.value();
 
 					patch_playloader.change_module(pending_replace_slug, module_id, replace_keep_cables);
+
+					// Remove any knob sets that only had mappings to the replaced module
+					if (!replace_keep_cables) {
+						auto loc_hash = patches.get_view_patch_loc_hash();
+						remove_empty_knobsets(*patches.get_view_patch(),
+											  loc_hash,
+											  patch_is_playing(loc_hash),
+											  patch_mod_queue,
+											  page_list);
+					}
 
 					patches.mark_view_patch_modified();
 					gui_state.force_redraw_patch = true;

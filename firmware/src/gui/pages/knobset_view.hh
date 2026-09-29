@@ -81,6 +81,10 @@ struct KnobSetViewPage : PageBase {
 		for (auto &m : num_maps)
 			m = 0;
 
+		// Show the requested knob set. Only jump to the active knob set if it changes while this page is open.
+		// (The active knob set's index can change without the user changing it, e.g. if a knob set is removed)
+		last_known_active_knobset = page_list.get_active_knobset();
+
 		update_active_status();
 
 		patch = patches.get_view_patch();

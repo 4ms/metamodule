@@ -19,6 +19,7 @@ inline void handle_patch_mods(PatchModQueue &patch_mod_queue,
 					   [&player](AddMapping &mod) { player.add_mapped_knob(mod.set_id, mod.map); },
 					   [&player](ModifyMapping &mod) { player.edit_mapped_knob(mod.set_id, mod.map); },
 					   [&player](RemoveMapping &mod) { player.remove_mapped_knob(mod.set_id, mod.map); },
+					   [&player](RemoveKnobSetIfEmpty mod) { player.remove_knobset_if_empty(mod.set_id); },
 					   [&player](AddMidiMap &mod) { player.add_midi_mapped_knob(mod.map); },
 					   [&player](AddInternalCable &mod) { player.add_internal_cable(mod.in, mod.out); },
 					   [&player](AddJackMapping &mod) {
