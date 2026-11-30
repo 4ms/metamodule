@@ -87,3 +87,45 @@ same for every N, so splitting doesn't change the output.
   run together (shared L2, cables between cores).
 - Not modelled: the audio DMA interrupt, parameter and MIDI handling, and the GUI on an aux core (MP1/MP2
   run it on core 1, between SGIs). Polling cores can't run anything else.
+
+
+## SD card test (imx8mn-sdtest.bin)
+
+`imx8mn-sdtest` tests the uSDHC SD card driver (`mdrivlib/target/imx8mn_ca53/drivers/sdcard.hh`) on the EVK's
+microSD slot, then mounts the card's first FAT partition with FatFS through the firmware's `SDCardOps`, as
+the MetaModule does. It's built with the player:
+```
+cmake --build build --target imx8mn-sdtest
+```
+and loaded the same way (`tftp 0x40480000 imx8mn-sdtest.bin && dcache off && icache off && go 0x40480000`).
+
+It prints the card's info and partitions, times reads, and checks that DMA, bounce-buffer and single-block
+reads of the same blocks match. It writes test patterns to 8MB of blocks that no partition uses
+(64MB after the last partition), checks them, then writes back what was there. It lists the FAT
+partition's root directory and reads its largest file, printing the CRC32: U-Boot's
+`fatload mmc 1:1 0x50000000 <file>; crc32 0x50000000 ${filesize}` should give the same.
+`-DSDTEST_WRITE=ON` also writes, reads back and deletes a file `sdtest.bin` on the FAT partition (not run
+yet: the EVK's card is its Linux boot card).
+
+The EVK's board setup (pins, card detect on GPIO1_IO15, card power on GPIO2_IO19) is in
+`engine_include/conf/sdcard_conf.hh`.
+
+Results (2026-11-30), 16GB SDHC card (the EVK's Linux card), high speed, 4-bit at 50 MHz:
+
+| | MB/s |
+|---|---|
+| Read, 1MB transfers | 22.9 |
+| Read, 64kB | 20.7 |
+| Read, 4kB | 10.8 |
+| Read, 512 bytes | 2.3 |
+| Write, 1MB transfers | 21.7 |
+| Write, 4kB | 3.5-4.6 |
+| Write, 512 bytes | 0.55-0.8 |
+| FatFS read of a 35MB file, 1MB `f_read`s | 10.0 |
+
+- Card initialization takes 41 ms (including a 20 ms power cycle).
+- FatFS reads at most one cluster per transfer, and the EVK card's FAT16 boot partition has 4kB clusters,
+  so it gets the 4kB rate. A FAT32/exFAT partition with 32kB+ clusters should be close to the 64kB rate
+  (not measured).
+- U-Boot reads the same card at 90 MiB/s: it uses UHS-I (1.8V signalling, SDR104). The driver doesn't do
+  UHS yet.

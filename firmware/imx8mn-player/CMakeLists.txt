@@ -110,6 +110,7 @@ add_library(platform OBJECT
   ${MCUX}/common/fsl_common_arm.c
   ${MCUX}/imx8mn6/fsl_clock.c
   ${MCUX}/ii2c/fsl_i2c.c
+  ${MCUX}/usdhc/fsl_usdhc.c
 )
 target_include_directories(platform PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}
@@ -121,6 +122,7 @@ target_include_directories(platform PRIVATE
   ${MCUX}/common
   ${MCUX}/imx8mn6
   ${MCUX}/ii2c
+  ${MCUX}/usdhc
 )
 target_compile_definitions(platform PRIVATE IMX8MN CORE_CA53 CPU_MIMX8MN6DVTJZ_ca53 I2C_RETRY_TIMES=100000U)
 target_compile_options(platform PRIVATE -O2)
@@ -253,3 +255,49 @@ endforeach()
 foreach(n ${PLAYER_POLL_CORE_COUNTS})
   add_player(${n} poll)
 endforeach()
+
+#
+# SD card test (sdtest.cc): the uSDHC driver, and FatFS on it through the firmware's SDCardOps
+#
+option(SDTEST_WRITE "imx8mn-sdtest also writes (then deletes) a file, 1:/sdtest.bin" OFF)
+
+add_executable(imx8mn-sdtest
+  sdtest.cc
+  ${FWDIR}/src/fs/fatfs/diskio.cc
+  ${LIBDIR}/fatfs/source/ff.c
+  ${LIBDIR}/fatfs/source/ffunicode.c
+  $<TARGET_OBJECTS:platform>
+)
+# engine_include/ for conf/sdcard_conf.hh (the EVK's slot); src/fs/fatfs for ffconf.h
+target_include_directories(imx8mn-sdtest PRIVATE
+  ${CMAKE_CURRENT_LIST_DIR}/engine_include
+  ${CMAKE_CURRENT_LIST_DIR}
+  ${FWDIR}/src
+  ${FWDIR}/src/fs/fatfs
+  ${LIBDIR}/fatfs/source
+  ${TARGET_DIR}
+  ${MDRIVLIB}
+  ${LIBDIR}/cmsis/Core_AArch64/Include
+  ${LIBDIR}/cmsis-device/imx8mn6/Include
+  ${MCUX}/common
+  ${MCUX}/imx8mn6
+  ${MCUX}/usdhc
+)
+target_compile_definitions(imx8mn-sdtest PRIVATE IMX8MN CORE_CA53 CPU_MIMX8MN6DVTJZ_ca53 $<$<BOOL:${SDTEST_WRITE}>:SDTEST_WRITE>)
+target_compile_options(imx8mn-sdtest PRIVATE -O2 -Wall)
+target_link_options(imx8mn-sdtest PRIVATE
+  -T${CMAKE_CURRENT_LIST_DIR}/linker.ld
+  -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/imx8mn-sdtest.map
+  -Wl,--no-warn-rwx-segments
+  --specs=nosys.specs
+)
+set_target_properties(imx8mn-sdtest PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/linker.ld)
+add_custom_command(TARGET imx8mn-sdtest POST_BUILD
+  COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:imx8mn-sdtest> ${CMAKE_CURRENT_BINARY_DIR}/imx8mn-sdtest.bin
+  COMMAND ${CMAKE_SIZE_UTIL} $<TARGET_FILE:imx8mn-sdtest>
+)
+if(TFTP_DIR)
+  add_custom_command(TARGET imx8mn-sdtest POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/imx8mn-sdtest.bin ${TFTP_DIR}/imx8mn-sdtest.bin
+  )
+endif()
