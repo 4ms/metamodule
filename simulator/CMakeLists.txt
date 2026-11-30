@@ -408,11 +408,14 @@ foreach(brand ${brands})
     endif()
 endforeach()
 
+# Build steps run Python scripts as `${Python3_EXECUTABLE} script.py`, not via their
+# shebang: on Windows, ninja runs commands through cmd.exe, which ignores shebangs
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
 include(ext-plugins.cmake)
 
 # Checks that firmware/assets/BRAND/plugin-mm.json and plugin.json list every registered module
 if(HEADLESS)
-  find_package(Python3 COMPONENTS Interpreter)
   # Ext plugins have no firmware/assets/BRAND dir, so skip them
   set(check_plugin_jsons_ignore "")
   foreach(slug IN LISTS EXT_PLUGIN_BRAND_SLUGS)

@@ -42,7 +42,7 @@ function(create_plugin)
 	set(PLUGIN_VALIDATE_TARGET "")
 	if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/plugin-mm.json")
 		add_custom_target(${PLUGIN_OPTIONS_SOURCE_LIB}-validate-plugin-mm-json ALL
-			COMMAND ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../firmware/metamodule-plugin-sdk/scripts/check_plugin_mm_json.py
+			COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../firmware/metamodule-plugin-sdk/scripts/check_plugin_mm_json.py
 				--plugin-mm-json "${CMAKE_CURRENT_SOURCE_DIR}/plugin-mm.json"
 				--plugin-json "${PLUGIN_OPTIONS_PLUGIN_JSON}"
 			VERBATIM
@@ -61,7 +61,7 @@ function(create_plugin)
 		set(PLUGIN_MM_JSON_RESOLVED "${CMAKE_CURRENT_BINARY_DIR}/plugin-mm.json")
 		add_custom_command(
 			OUTPUT "${PLUGIN_MM_JSON_RESOLVED}"
-			COMMAND ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../firmware/metamodule-plugin-sdk/scripts/resolve_element_groups.py
+			COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../firmware/metamodule-plugin-sdk/scripts/resolve_element_groups.py
 				--in "${PLUGIN_MM_JSON_SOURCE}"
 				--out "${PLUGIN_MM_JSON_RESOLVED}"
 				--elf $<TARGET_FILE:${PLUGIN_OPTIONS_SOURCE_LIB}>
