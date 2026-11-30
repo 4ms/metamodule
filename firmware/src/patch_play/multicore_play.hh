@@ -1,25 +1,61 @@
 #pragma once
+#include "conf/patch_conf.hh"
 #include "core_a7/smp_api.hh"
 #include "drivers/smp.hh"
+#include <array>
 #include <span>
 
 namespace MetaModule
 {
 
+// Core 0 plays parts[0] of the patch's modules, and signals the aux cores (1 to NumCores-1) to play theirs.
+// MP1 and MP2 have one aux core. More (the i.MX8MN has up to 3) need mdrivlib's SMPThread to signal and
+// join all of them, and SMPControl to have registers for their module lists (see module_list_reg()).
 class MulticorePlayer {
 public:
 	static constexpr unsigned NumCores = mdrivlib::SMPControl::NumCores;
 
-	void assign_modules(std::span<unsigned> module_ids) {
-		if constexpr (NumCores > 1) {
-			mdrivlib::SMPThread::init();
-			mdrivlib::SMPControl::write(SMPRegister::NumModulesInPatch, module_ids.size());
+	// Tells each aux core which modules it plays: parts[core] is the list for that core
+	template<size_t N, typename ModuleList>
+	void assign_modules(std::array<ModuleList, N> const &parts) {
+		static_assert(N == NumCores);
 
-			for (auto i = 2u; auto module_id : module_ids) { // regs 2 and up are the module ids
+		if constexpr (NumCores == 2) {
+			mdrivlib::SMPThread::init();
+			mdrivlib::SMPControl::write(SMPRegister::NumModulesInPatch, parts[1].size());
+
+			for (auto i = 2u; auto module_id : parts[1]) { // regs 2 and up are the module ids
 				mdrivlib::SMPControl::write(i++, module_id);
 			}
 			mdrivlib::SMPControl::notify<SMPCommand::NewModuleList>();
+
+		} else if constexpr (NumCores > 2) {
+			mdrivlib::SMPThread::init();
+			for (auto core = 1u; core < NumCores; core++) {
+				auto reg = module_list_reg(core);
+				mdrivlib::SMPControl::write(reg++, parts[core].size());
+				for (auto module_id : parts[core])
+					mdrivlib::SMPControl::write(reg++, module_id);
+			}
+			// Wait until they've all read their lists
+			mdrivlib::SMPThread::split_with_command<SMPCommand::NewModuleList>();
+			mdrivlib::SMPThread::join();
 		}
+	}
+
+	// With more than one aux core: each one's module list is in the SMP registers starting here (the
+	// number of modules, then their ids)
+	static constexpr unsigned module_list_reg(unsigned core) {
+		return 4 + (core - 1) * (MAX_MODULES_IN_PATCH + 1);
+	}
+
+	// An aux core calls this when it gets SMPCommand::NewModuleList (with more than one aux core)
+	static void read_module_list(unsigned core, auto &module_ids) {
+		module_ids.clear();
+		auto reg = module_list_reg(core);
+		auto num = mdrivlib::SMPControl::read(reg++);
+		for (auto i = 0u; i < num && i < MAX_MODULES_IN_PATCH; i++)
+			module_ids.push_back(mdrivlib::SMPControl::read(reg++));
 	}
 
 	void update_modules() {

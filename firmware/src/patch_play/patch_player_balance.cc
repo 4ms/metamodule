@@ -41,13 +41,13 @@ void PatchPlayer::rebalance_modules(Balance mode) {
 		core_balancer.apply_stored_balance(pd.module_cores);
 
 	} else {
-		core_balancer.cores.parts[0].clear();
-		core_balancer.cores.parts[1].clear();
+		for (auto &part : core_balancer.cores.parts)
+			part.clear();
 		pd.clear_load_balance();
 	}
 
-	// Tell other SMP core which modules it's been assigned
-	smp.assign_modules(core_balancer.cores.parts[MulticorePlayer::NumCores - 1]);
+	// Tell the other SMP cores which modules they've been assigned
+	smp.assign_modules(core_balancer.cores.parts);
 
 	for (auto core_id = 0u; core_id < core_balancer.cores.parts.size(); core_id++) {
 		for (auto id : core_balancer.cores.parts[core_id]) {

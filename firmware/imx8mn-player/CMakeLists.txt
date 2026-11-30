@@ -105,6 +105,7 @@ add_library(platform OBJECT
   ${TARGET_DIR}/boot/esr_decode.cc
   ${TARGET_DIR}/drivers/interrupt_handler.cc
   ${TARGET_DIR}/drivers/hal_cnt.cc
+  ${TARGET_DIR}/drivers/cycle_counter.cc
   ${MCUX}/common/fsl_common.c
   ${MCUX}/common/fsl_common_arm.c
   ${MCUX}/imx8mn6/fsl_clock.c
@@ -148,67 +149,107 @@ configure_file(patches.S.in ${CMAKE_CURRENT_BINARY_DIR}/patches.S @ONLY)
 set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/patches.S PROPERTIES OBJECT_DEPENDS "${PATCH_FILES}")
 
 #
-# Engine side: the player, as the headless simulator builds main-headless.cc
+# Engine side: the player, as the headless simulator builds main-headless.cc.
+#
+# One image per core count (PLAYER_CORE_COUNTS): imx8mn-player-<n>core.bin plays each patch split across
+# n cores. The engine's core count is compile-time (mdrivlib's SMPControl::NumCores), so each image
+# compiles the engine's own sources (the libraries are shared).
 #
 set(METAMODULE_FW_DIR ${FWDIR})
 include(${FWDIR}/src/shared_sources.cmake)
-
-add_executable(imx8mn-player
-  player.cc
-  ${CMAKE_CURRENT_BINARY_DIR}/patches.S
-  ${FWDIR}/src/core_a35/async_thread_control.cc
-  ${FWDIR}/src/hardware_support/filesystem_helpers.cc
-  ${SIMDIR}/src/headless/nanovg.cc
-  ${SIMDIR}/src/headless/gui_stubs.cc
-  ${SIMDIR}/stubs/svg.cc
-  ${FWDIR}/src/gui/pages/module_view/element_layout.cc
-  ${MM_SHARED_CORE_SOURCES}
-  $<TARGET_OBJECTS:platform>
-)
-
-target_include_directories(imx8mn-player PRIVATE
-  ${CMAKE_CURRENT_LIST_DIR}
-  ${SIMDIR}/src/headless
-  ${SIMDIR}/src
-  ${SIMDIR}/stubs
-  ${PANEL_DIR}
-  ${FWDIR}/src
-  ${FWDIR}/src/console
-  ${FWDIR}
-  ${SIMDIR}
-)
-
-target_compile_definitions(imx8mn-player PRIVATE SIMULATOR METAMODULE RUN_SECONDS=${RUN_SECONDS})
-target_compile_options(imx8mn-player PRIVATE -Wall -Wno-double-promotion)
-
 include(${FWDIR}/vcv_ports/brands.cmake)
-foreach(brand ${brands})
-  if(DEFINED OMIT_BRAND_${brand})
-    target_compile_definitions(imx8mn-player PRIVATE -DOMIT_BRAND_${brand})
+
+set(PLAYER_CORE_COUNTS "1;2;3;4" CACHE STRING "Build a player image for each of these core counts")
+
+# mode: "sgi" (aux cores take an SGI for each command, as MP1/MP2 do) or "poll" (they poll for commands)
+function(add_player num_cores mode)
+  if(mode STREQUAL "poll")
+    set(target imx8mn-player-${num_cores}core-poll)
   else()
-    target_compile_definitions(imx8mn-player PRIVATE -DBUILD_INTERNAL_${brand})
+    set(target imx8mn-player-${num_cores}core)
   endif()
-endforeach()
 
-target_link_libraries(imx8mn-player PRIVATE metamodule::patch-serial vcv_ports)
-target_link_libraries(imx8mn-player PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,CoreModules-4ms>")
-target_link_libraries(imx8mn-player PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,vcv_plugin_internal>")
-target_link_libraries(imx8mn-player PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,vcv_plugin_export>")
-
-target_link_options(imx8mn-player PRIVATE
-  -T${CMAKE_CURRENT_LIST_DIR}/linker.ld
-  -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/imx8mn-player.map
-  -Wl,--no-warn-rwx-segments
-  --specs=nosys.specs
-)
-set_target_properties(imx8mn-player PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/linker.ld)
-
-add_custom_command(TARGET imx8mn-player POST_BUILD
-  COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:imx8mn-player> ${CMAKE_CURRENT_BINARY_DIR}/imx8mn-player.bin
-  COMMAND ${CMAKE_SIZE_UTIL} $<TARGET_FILE:imx8mn-player>
-)
-if(TFTP_DIR)
-  add_custom_command(TARGET imx8mn-player POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/imx8mn-player.bin ${TFTP_DIR}/imx8mn-player.bin
+  add_executable(${target}
+    player.cc
+    ${CMAKE_CURRENT_BINARY_DIR}/patches.S
+    ${FWDIR}/src/core_a35/async_thread_control.cc
+    ${FWDIR}/src/hardware_support/filesystem_helpers.cc
+    ${SIMDIR}/src/headless/nanovg.cc
+    ${SIMDIR}/src/headless/gui_stubs.cc
+    ${SIMDIR}/stubs/svg.cc
+    ${FWDIR}/src/gui/pages/module_view/element_layout.cc
+    ${MM_SHARED_CORE_SOURCES}
+    $<TARGET_OBJECTS:platform>
   )
-endif()
+
+  # engine_include/ first: its drivers/smp.hh and drivers/cycle_counter.hh are mdrivlib's, in place of the
+  # simulator's stubs. mdrivlib and the device headers come last, for what those include.
+  target_include_directories(${target} PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}/engine_include
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${SIMDIR}/src/headless
+    ${SIMDIR}/src
+    ${SIMDIR}/stubs
+    ${PANEL_DIR}
+    ${FWDIR}/src
+    ${FWDIR}/src/console
+    ${FWDIR}
+    ${SIMDIR}
+    ${TARGET_DIR}
+    ${MDRIVLIB}
+    ${LIBDIR}/cmsis/Core_AArch64/Include
+    ${LIBDIR}/cmsis-device/imx8mn6/Include
+  )
+
+  target_compile_definitions(${target} PRIVATE
+    SIMULATOR
+    METAMODULE
+    RUN_SECONDS=${RUN_SECONDS}
+    IMX8MN
+    CORE_CA53
+    CPU_MIMX8MN6DVTJZ_ca53
+    MDRIVLIB_SMP_NUM_CORES=${num_cores}
+    $<$<STREQUAL:${mode},poll>:MDRIVLIB_SMP_POLL>
+  )
+  target_compile_options(${target} PRIVATE -Wall -Wno-double-promotion)
+
+  foreach(brand ${brands})
+    if(DEFINED OMIT_BRAND_${brand})
+      target_compile_definitions(${target} PRIVATE -DOMIT_BRAND_${brand})
+    else()
+      target_compile_definitions(${target} PRIVATE -DBUILD_INTERNAL_${brand})
+    endif()
+  endforeach()
+
+  target_link_libraries(${target} PRIVATE metamodule::patch-serial vcv_ports)
+  target_link_libraries(${target} PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,CoreModules-4ms>")
+  target_link_libraries(${target} PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,vcv_plugin_internal>")
+  target_link_libraries(${target} PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,vcv_plugin_export>")
+
+  target_link_options(${target} PRIVATE
+    -T${CMAKE_CURRENT_LIST_DIR}/linker.ld
+    -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/${target}.map
+    -Wl,--no-warn-rwx-segments
+    --specs=nosys.specs
+  )
+  set_target_properties(${target} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/linker.ld)
+
+  add_custom_command(TARGET ${target} POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${target}> ${CMAKE_CURRENT_BINARY_DIR}/${target}.bin
+    COMMAND ${CMAKE_SIZE_UTIL} $<TARGET_FILE:${target}>
+  )
+  if(TFTP_DIR)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/${target}.bin ${TFTP_DIR}/${target}.bin
+    )
+  endif()
+endfunction()
+
+set(PLAYER_POLL_CORE_COUNTS "2;3;4" CACHE STRING "Also build a polling player image for each of these core counts")
+
+foreach(n ${PLAYER_CORE_COUNTS})
+  add_player(${n} sgi)
+endforeach()
+foreach(n ${PLAYER_POLL_CORE_COUNTS})
+  add_player(${n} poll)
+endforeach()

@@ -5,8 +5,14 @@ Runs the headless simulator patch player bare-metal on the four A53s of the 8MNA
 What it does:
 1. Raises VDD_ARM to 1.00V and the A53 clock to 1.5 GHz (same as `imx8mn-bringup` does).
 2. Registers the built-in plugins, parses and loads the patches built into the image.
-3. Runs each patch alone on core 0.
-4. Runs patches 0-3 on cores 0-3 at the same time.
+3. Runs each patch, split across N cores the way the MetaModule firmware splits a patch (the engine's
+   load balancer assigns modules to cores; every sample core 0 signals the other cores to play theirs,
+   then they exchange cable values).
+4. With N = 1: runs patches 0-3 on cores 0-3 at the same time (one patch per core).
+
+There's an image for each N: `imx8mn-player-<N>core.bin` (N = 1-4), where the other cores take an SGI for
+each command as on MP1/MP2, and `imx8mn-player-<N>core-poll.bin` (N = 2-4), where they poll for commands
+instead.
 
 Each run processes `RUN_SECONDS` (default 10) seconds of silence at 48 kHz, in blocks of 32 as
 `main-headless.cc` does, and prints the time and the load (time / audio duration).
@@ -14,7 +20,7 @@ Each run processes `RUN_SECONDS` (default 10) seconds of silence at 48 kHz, in b
 ## Build
 
 ```
-cmake -B build -G Ninja -DTFTP_DIR=/private/tftpboot
+cmake -B build -DTFTP_DIR=/private/tftpboot
 cmake --build build
 ```
 
@@ -22,7 +28,7 @@ Options: `-DPLAYER_PATCHES="A;B;C;D"` (names in `patches/default/`, without `.ym
 
 One-time U-boot setup for TFTP:
 ```
-setenv bringup 'tftp 0x40480000 imx8mn-player.bin && dcache off && icache off && go 0x40480000'
+setenv bringup 'tftp 0x40480000 imx8mn-player-4core.bin && dcache off && icache off && go 0x40480000'
 saveenv
 ```
 
@@ -57,3 +63,27 @@ Not like for like:
   Phase 0). Bare-metal keeps U-Boot's DDR setting (3200 MT/s).
 - The audio output isn't compared with Linux's (the checksums printed are only a sanity check).
 
+
+## Multi-core results (2026-11-30)
+
+Load (time / audio duration) for each patch split across N cores, 10 s of audio. The checksums are the
+same for every N, so splitting doesn't change the output.
+
+| Patch | 1 core | 2 cores SGI | 3 cores SGI | 4 cores SGI | 2 cores poll | 3 cores poll | 4 cores poll |
+|---|---|---|---|---|---|---|---|
+| Djembe4verb (16 modules) | 17.7% | 14.3% | 12.5% | 12.9% | 10.4% | 9.5% | 9.7% |
+| Braids-Quad (5) | 8.0% | 8.7% | 9.4% | 8.8% | 4.9% | 5.8% | 6.4% |
+| EnOscPoly4 (10) | 52.3% | 30.6% | 30.0% | 20.6% | 26.7% | 26.8% | 17.3% |
+| Befaco4msPlayground (12) | 29.8% | 18.8% | 14.9% | 15.6% | 14.4% | 13.0% | 14.1% |
+
+- Every sample, core 0 signals the other cores twice and waits for them. With SGIs (as on MP1/MP2) that
+  costs about 1 us per sample with 2 cores and 1.5 us with 4: 5-7% of the 20.8 us a sample has at
+  48 kHz. Polling cuts it to about 0.2-0.5 us. Braids-Quad (four light modules) is slower split across
+  cores with SGIs than on one core.
+- A patch can't be split finer than its modules. EnOscPoly4 has four heavy modules (EnOsc), so 3 cores
+  are no better than 2. In Befaco4msPlayground one module is 44% of the patch, so it's no better on 4
+  cores than on 3.
+- The balancer measures the modules on core 0, one at a time. It doesn't see what they cost when the cores
+  run together (shared L2, cables between cores).
+- Not modelled: the audio DMA interrupt, parameter and MIDI handling, and the GUI on an aux core (MP1/MP2
+  run it on core 1, between SGIs). Polling cores can't run anything else.

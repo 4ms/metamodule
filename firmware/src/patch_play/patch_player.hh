@@ -271,7 +271,7 @@ public:
 		if (num_modules < 2)
 			return;
 
-		if (core_balancer.cores.parts[1].size() == 0) {
+		if (!uses_aux_cores()) {
 			update_patch_singlecore();
 			return;
 		}
@@ -411,6 +411,15 @@ public:
 				modules[si.in.module_id]->set_input(si.in.jack_id, sum);
 			}
 		}
+	}
+
+	// True if any module plays on a core other than core 0
+	bool uses_aux_cores() const {
+		for (auto core = 1u; core < core_balancer.cores.parts.size(); core++) {
+			if (core_balancer.cores.parts[core].size() > 0)
+				return true;
+		}
+		return false;
 	}
 
 	void step_module(unsigned module_i) {
