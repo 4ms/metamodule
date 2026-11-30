@@ -9,6 +9,9 @@ It checks:
 - GICv3: each core's physical timer interrupt (a PPI, 100 Hz) and SGIs from core 0
 - PSCI CPU_ON: cores 1-3 start, each with its own stack
 - all 4 cores run the same busy loop at the same time, and should take the same time
+- CPU clock: raises VDD_ARM to 1.00V on the PCA9450 PMIC (I2C1), then sets the ARM PLL to 1.5 GHz
+  (U-Boot leaves 0.85V and 1.2 GHz). These are Linux's operating points for this part (1.2 GHz at 0.85V,
+  1.4 GHz at 0.95V, 1.5 GHz at 1.00V). The clock is measured with the PMU cycle counter.
 
 ## Build
 
@@ -148,12 +151,15 @@ imx8mn-bringup: entered at EL2
 Core 0: EL1, MPIDR 0x80000000, CNTFRQ 8000000 Hz
 PSCI version 1.1
 GIC: 160 interrupt IDs, ARE on
+PMIC: PCA9450 ID 0x31, VDD_SOC 950 mV, VDD_ARM 850 mV
+CPU clock: ARM PLL 1200 MHz, cores on PLL, measured 1199 MHz
+Now: VDD_ARM 1000 mV, ARM PLL 1500 MHz, measured 1499 MHz
 Starting core 1: PSCI CPU_ON returned 0
 Core 1: EL1, context_id 0xc0de0001, SP ...
 ...
 Running the same work on all cores...
-  core 0: ... us
-  core 1: ... us        (all about the same)
+  core 0: 160003 us     (200000 us at 1.2 GHz)
+  core 1: 160003 us     (all about the same)
   ...
   1s: timer ticks 100 100 100 100   SGIs 0 1 1 1
   2s: timer ticks 200 200 200 200   SGIs 0 2 2 2

@@ -16,6 +16,7 @@ endif()
 set(FWDIR ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(MDRIVLIB ${FWDIR}/lib/mdrivlib)
 set(TARGET_DIR ${MDRIVLIB}/target/imx8mn_ca53)
+set(MCUX ${FWDIR}/lib/mcux-drivers)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,6 +34,10 @@ add_executable(imx8mn-bringup
   ${TARGET_DIR}/boot/esr_decode.cc
   ${TARGET_DIR}/drivers/interrupt_handler.cc
   ${TARGET_DIR}/drivers/hal_cnt.cc
+  ${MCUX}/common/fsl_common.c
+  ${MCUX}/common/fsl_common_arm.c
+  ${MCUX}/imx8mn6/fsl_clock.c
+  ${MCUX}/ii2c/fsl_i2c.c
 )
 
 target_include_directories(imx8mn-bringup PRIVATE
@@ -42,12 +47,16 @@ target_include_directories(imx8mn-bringup PRIVATE
   ${FWDIR}/lib/cpputil
   ${FWDIR}/lib/cmsis/Core_AArch64/Include
   ${FWDIR}/lib/cmsis-device/imx8mn6/Include
+  ${MCUX}/common
+  ${MCUX}/imx8mn6
+  ${MCUX}/ii2c
 )
 
 target_compile_definitions(imx8mn-bringup PRIVATE
   IMX8MN
   CORE_CA53
   CPU_MIMX8MN6DVTJZ_ca53
+  I2C_RETRY_TIMES=100000U # MCUX ii2c: give up on a stuck bus instead of waiting forever
 )
 
 set(MCU_FLAGS

@@ -6,7 +6,10 @@
 // - GICv3: each core's physical timer (a PPI) and SGIs from core 0 (per-core redistributors)
 // - PSCI CPU_ON: cores 1-3 start, each on its own stack
 // - all four cores run the same busy loop at once, and take the same time
+// - CPU clock: VDD_ARM raised on the PMIC (I2C1), then the ARM PLL set to 1.5 GHz (U-Boot leaves 1.2 GHz)
 #include "console.hh"
+#include "drivers/arm_pll.hh"
+#include "drivers/pca9450.hh"
 #include "drivers/interrupt.hh"
 #include "drivers/secondary_core_control.hh"
 #include "drivers/smp.hh"
@@ -14,11 +17,14 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include "fsl_clock.h"
+#include "fsl_iomuxc.h"
 
 using namespace mdrivlib;
 
 extern "C" void aux_core_startup(); // boot/aux_core_startup.s
 extern "C" uint32_t HAL_GetTick();	// drivers/hal_cnt.cc
+extern "C" void udelay(unsigned int us); // drivers/hal_cnt.cc
 
 namespace
 {
@@ -34,6 +40,82 @@ std::array<std::atomic<bool>, NumCores> work_done{};
 std::array<uint64_t, NumCores> work_result{};
 std::array<uint32_t, NumCores> work_us{};
 std::atomic<bool> go{false};
+
+// Linux's OPP for this part: 1.5 GHz at 1.00V
+constexpr uint32_t CpuMHz = 1500;
+constexpr uint32_t VddArm_mV = 1000;
+
+// I2C1 (PMIC): pins and a 24 MHz clock root. U-Boot has done this already, but SPL alone may not have.
+constexpr uint32_t I2c1ClockHz = 24'000'000;
+void i2c1_init() {
+	CLOCK_SetRootMux(kCLOCK_RootI2c1, kCLOCK_I2cRootmuxOsc24M);
+	CLOCK_SetRootDivider(kCLOCK_RootI2c1, 1, 1);
+	// Same pad setting as NXP's device tree (0x1c3: pull-up, hysteresis, drive strength), with SION
+	IOMUXC_SetPinMux(IOMUXC_I2C1_SCL_I2C1_SCL, 1U);
+	IOMUXC_SetPinConfig(IOMUXC_I2C1_SCL_I2C1_SCL, 0x1C3);
+	IOMUXC_SetPinMux(IOMUXC_I2C1_SDA_I2C1_SDA, 1U);
+	IOMUXC_SetPinConfig(IOMUXC_I2C1_SDA_I2C1_SDA, 0x1C3);
+}
+
+// Measures this core's clock with the PMU cycle counter over 10ms of the generic timer
+uint32_t measure_cpu_MHz() {
+	uint64_t pmcr;
+	asm volatile("mrs %0, pmcr_el0" : "=r"(pmcr));
+	pmcr = (pmcr & ~(1ULL << 3)) | 1; // D = 0 (count every cycle), E = 1
+	asm volatile("msr pmcr_el0, %0" ::"r"(pmcr));
+	asm volatile("msr pmccfiltr_el0, xzr"); // count at EL0 and EL1
+	asm volatile("msr pmcntenset_el0, %0" ::"r"(1ULL << 31));
+	asm volatile("isb");
+
+	auto window = read_cntfreq() / 100;
+	auto t0 = read_cntpct();
+	while (read_cntpct() == t0)
+		;
+	t0 = read_cntpct();
+	uint64_t c0, c1;
+	asm volatile("isb; mrs %0, pmccntr_el0" : "=r"(c0));
+	while (read_cntpct() - t0 < window)
+		;
+	asm volatile("isb; mrs %0, pmccntr_el0" : "=r"(c1));
+	return uint32_t((c1 - c0) * 100 / 1'000'000);
+}
+
+// Raise VDD_ARM, wait for it to settle, then raise the PLL
+void set_cpu_clock() {
+	i2c1_init();
+	PCA9450 pmic{I2C1, I2c1ClockHz};
+
+	auto id = pmic.read(PCA9450::DEV_ID);
+	auto arm = pmic.vdd_arm_mV();
+	auto soc = pmic.vdd_soc_mV();
+	if (!id || !arm || !soc) {
+		log("PMIC: no response on I2C1. Leaving the CPU clock at %u MHz\n", unsigned(measure_cpu_MHz()));
+		return;
+	}
+	log("PMIC: PCA9450 ID 0x%02x, VDD_SOC %u mV, VDD_ARM %u mV\n", *id, unsigned(*soc), unsigned(*arm));
+	log("CPU clock: ARM PLL %u MHz, cores on %s, measured %u MHz\n",
+		unsigned(ArmPll::get_MHz()),
+		ArmPll::cores_on_pll() ? "PLL" : "step clock",
+		unsigned(measure_cpu_MHz()));
+
+	if (*arm < VddArm_mV) {
+		if (!pmic.set_vdd_arm_mV(VddArm_mV)) {
+			log("PMIC: couldn't set VDD_ARM to %u mV\n", unsigned(VddArm_mV));
+			return;
+		}
+		udelay(1000); // the ramp takes ~12us at 12.5mV/us; be generous
+	}
+
+	if (!ArmPll::set_MHz(CpuMHz)) {
+		log("ARM PLL didn't lock at %u MHz (cores left on the 800 MHz step clock)\n", unsigned(CpuMHz));
+		return;
+	}
+
+	log("Now: VDD_ARM %u mV, ARM PLL %u MHz, measured %u MHz\n",
+		unsigned(pmic.vdd_arm_mV().value_or(0)),
+		unsigned(ArmPll::get_MHz()),
+		unsigned(measure_cpu_MHz()));
+}
 
 uint32_t current_el() {
 	return get_current_el();
@@ -109,6 +191,8 @@ int main() {
 	log("GIC: %u interrupt IDs, ARE %s\n",
 		32U * ((GIC_DistributorInfo() & 0x1FU) + 1U),
 		GIC_GetARE() ? "on" : "off");
+
+	set_cpu_clock();
 
 	timer_period_ticks = read_cntfreq() / TimerHz;
 
