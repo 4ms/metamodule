@@ -53,11 +53,13 @@ file(GLOB_RECURSE FW_ASSET_FILES CONFIGURE_DEPENDS ${FWDIR}/assets/*)
 include(${FWDIR}/vcv_ports/sync_plugin_jsons.cmake)
 
  set(EXT_PLUGIN_INIT_CALLS "")
+set(EXT_PLUGIN_BRAND_SLUGS "")
 
 foreach(branddir brand slug IN ZIP_LISTS ext_builtin_brand_paths ext_builtin_brand_libname ext_builtin_brand_slug)
 	if ("${slug}" STREQUAL "")
 		set(slug ${brand})
 	endif()
+	list(APPEND EXT_PLUGIN_BRAND_SLUGS ${slug})
 	set(METAMODULE_SDK_DIR ${CMAKE_CURRENT_LIST_DIR})
 	add_subdirectory(${branddir} ${CMAKE_CURRENT_BINARY_DIR}/builtins/${brand})
 

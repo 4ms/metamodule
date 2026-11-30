@@ -49,7 +49,11 @@ on:
       - 'firmware/src/params/**'
       - 'firmware/src/console/**'
       - '!**.md' # Skip docs
-        
+
+env:
+  # Build a test plugin from the SDK as an ext-plugin, to check that ext-plugin builds work
+  EXT_PLUGIN_ARGS: -DEXT_BUILTIN_BRAND_PATHS=../firmware/metamodule-plugin-sdk/tests/midi-test -DEXT_BUILTIN_BRAND_LIBNAMES=MidiTest
+
 jobs:
 
   build-lin-gcc:
@@ -76,7 +80,7 @@ jobs:
       - name: 'Build'
         run: |
           cd simulator
-          cmake -G Ninja -B build
+          cmake -G Ninja -B build $EXT_PLUGIN_ARGS
           cmake --build build
 
   build-lin-clang:
@@ -103,7 +107,7 @@ jobs:
       - name: 'Build'
         run: |
           cd simulator
-          cmake -G Ninja -B build
+          cmake -G Ninja -B build $EXT_PLUGIN_ARGS
           cmake --build build
 
   build-win-gcc:
@@ -132,7 +136,7 @@ jobs:
       - name: 'Build'
         run: |
           cd simulator
-          cmake -G Ninja -B build
+          cmake -G Ninja -B build $EXT_PLUGIN_ARGS
           cmake --build build
 
   build-mac-clang:
@@ -158,7 +162,7 @@ jobs:
       - name: 'Build'
         run: |
           cd simulator
-          cmake -G Ninja -B build
+          cmake -G Ninja -B build $EXT_PLUGIN_ARGS
           cmake --build build
 
   build-lin-gcc-headless:
@@ -185,7 +189,7 @@ jobs:
       - name: 'Build'
         run: |
           cd simulator
-          cmake --preset headless
+          cmake --preset headless $EXT_PLUGIN_ARGS
           cmake --build build-headless
       - name: 'Check assets plugin.json and plugin-mm.json'
         run: |
@@ -216,5 +220,5 @@ jobs:
       - name: 'Build'
         run: |
           cd simulator
-          cmake -G Ninja -B build-nomidi -DSIMULATOR_MIDI=OFF
+          cmake -G Ninja -B build-nomidi -DSIMULATOR_MIDI=OFF $EXT_PLUGIN_ARGS
           cmake --build build-nomidi

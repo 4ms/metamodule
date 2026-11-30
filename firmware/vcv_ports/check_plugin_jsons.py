@@ -14,7 +14,8 @@ For each brand in the assets dir, this checks:
   - every module in plugin-mm.json is registered
   - every module in plugin-mm.json is in plugin.json
 
-Brands that are registered but have no assets dir are also reported.
+Brands that are registered but have no assets dir are also reported, unless
+given with --ignore-brand (e.g. ext-plugins built into the simulator).
 Brands in the assets dir with no registered modules are skipped (e.g. built
 with OMIT_BRAND_x).
 
@@ -111,6 +112,8 @@ def main():
     src = parser.add_mutually_exclusive_group(required=True)
     src.add_argument("--simulator", help="Path to headless simulator binary")
     src.add_argument("--registered", help="File with output of `simulator --list-modules`")
+    parser.add_argument("--ignore-brand", action="append", default=[], metavar="SLUG",
+                        help="Brand slug to skip, e.g. an ext-plugin built into the simulator (can be repeated)")
     args = parser.parse_args()
 
     if args.simulator:
@@ -129,7 +132,7 @@ def main():
         if (brand_dir / "plugin.json").exists():
             checked_brands.add(check_brand(brand_dir, registered))
 
-    for brand in sorted(set(registered) - checked_brands):
+    for brand in sorted(set(registered) - checked_brands - set(args.ignore_brand)):
         error(f"brand '{brand}' is registered but has no assets/BRAND/plugin.json with that slug")
 
     if errors:

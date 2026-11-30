@@ -413,9 +413,14 @@ include(ext-plugins.cmake)
 # Checks that firmware/assets/BRAND/plugin-mm.json and plugin.json list every registered module
 if(HEADLESS)
   find_package(Python3 COMPONENTS Interpreter)
+  # Ext plugins have no firmware/assets/BRAND dir, so skip them
+  set(check_plugin_jsons_ignore "")
+  foreach(slug IN LISTS EXT_PLUGIN_BRAND_SLUGS)
+    list(APPEND check_plugin_jsons_ignore --ignore-brand ${slug})
+  endforeach()
   add_custom_target(
     check-plugin-jsons
-    COMMAND ${Python3_EXECUTABLE} ${FWDIR}/vcv_ports/check_plugin_jsons.py --simulator $<TARGET_FILE:simulator>
+    COMMAND ${Python3_EXECUTABLE} ${FWDIR}/vcv_ports/check_plugin_jsons.py --simulator $<TARGET_FILE:simulator> ${check_plugin_jsons_ignore}
     DEPENDS simulator
     VERBATIM USES_TERMINAL
   )
