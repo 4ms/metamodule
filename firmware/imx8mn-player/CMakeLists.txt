@@ -111,6 +111,7 @@ add_library(platform OBJECT
   ${MCUX}/imx8mn6/fsl_clock.c
   ${MCUX}/ii2c/fsl_i2c.c
   ${MCUX}/usdhc/fsl_usdhc.c
+  ${MCUX}/sdma/fsl_sdma.c
 )
 target_include_directories(platform PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}
@@ -123,7 +124,10 @@ target_include_directories(platform PRIVATE
   ${MCUX}/imx8mn6
   ${MCUX}/ii2c
   ${MCUX}/usdhc
+  ${MCUX}/sdma
 )
+# SDMA registers take 32-bit addresses: the driver casts pointers (all below 4GB here) to uint32_t
+set_source_files_properties(${MCUX}/sdma/fsl_sdma.c PROPERTIES COMPILE_OPTIONS -Wno-pointer-to-int-cast)
 target_compile_definitions(platform PRIVATE IMX8MN CORE_CA53 CPU_MIMX8MN6DVTJZ_ca53 I2C_RETRY_TIMES=100000U)
 target_compile_options(platform PRIVATE -O2)
 
@@ -299,5 +303,44 @@ add_custom_command(TARGET imx8mn-sdtest POST_BUILD
 if(TFTP_DIR)
   add_custom_command(TARGET imx8mn-sdtest POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/imx8mn-sdtest.bin ${TFTP_DIR}/imx8mn-sdtest.bin
+  )
+endif()
+
+#
+# Audio test (audiotest.cc): SAI5 TDM + SDMA, with a PCM3168 codec board on J1003
+#
+add_executable(imx8mn-audiotest
+  audiotest.cc
+  $<TARGET_OBJECTS:platform>
+)
+target_include_directories(imx8mn-audiotest PRIVATE
+  ${CMAKE_CURRENT_LIST_DIR}
+  ${TARGET_DIR}
+  ${MDRIVLIB}
+  ${LIBDIR}/cpputil
+  ${LIBDIR}/cmsis/Core_AArch64/Include
+  ${LIBDIR}/cmsis-device/imx8mn6/Include
+  ${MCUX}/common
+  ${MCUX}/imx8mn6
+  ${MCUX}/ii2c
+  ${MCUX}/sdma
+)
+target_compile_definitions(imx8mn-audiotest PRIVATE IMX8MN CORE_CA53 CPU_MIMX8MN6DVTJZ_ca53 RUN_SECONDS=${RUN_SECONDS}
+  I2C_RETRY_TIMES=100000U)
+target_compile_options(imx8mn-audiotest PRIVATE -O2 -Wall)
+target_link_options(imx8mn-audiotest PRIVATE
+  -T${CMAKE_CURRENT_LIST_DIR}/linker.ld
+  -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/imx8mn-audiotest.map
+  -Wl,--no-warn-rwx-segments
+  --specs=nosys.specs
+)
+set_target_properties(imx8mn-audiotest PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/linker.ld)
+add_custom_command(TARGET imx8mn-audiotest POST_BUILD
+  COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:imx8mn-audiotest> ${CMAKE_CURRENT_BINARY_DIR}/imx8mn-audiotest.bin
+  COMMAND ${CMAKE_SIZE_UTIL} $<TARGET_FILE:imx8mn-audiotest>
+)
+if(TFTP_DIR)
+  add_custom_command(TARGET imx8mn-audiotest POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/imx8mn-audiotest.bin ${TFTP_DIR}/imx8mn-audiotest.bin
   )
 endif()

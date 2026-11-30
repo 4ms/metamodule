@@ -129,3 +129,39 @@ Results (2026-11-30), 16GB SDHC card (the EVK's Linux card), high speed, 4-bit a
   (not measured).
 - U-Boot reads the same card at 90 MiB/s: it uses UHS-I (1.8V signalling, SDR104). The driver doesn't do
   UHS yet.
+
+
+## Audio test (imx8mn-audiotest.bin)
+
+SAI5 in TDM (8 slots out, 6 in, 32-bit slots, 48 kHz) with SDMA double buffers, using
+`mdrivlib/target/imx8mn_ca53/drivers/sai_tdm.hh`, for a PCM3168 codec board on the EVK's 40-pin header J1003
+(3.3V signals). The same frame format as MetaModule MP1.
+
+| J1003 pin | i.MX pad, as | Codec |
+|---|---|---|
+| 21 | ECSPI2_MISO -> SAI5_MCLK | MCLK (12.288 MHz) |
+| 36 | SAI5_RXD2 -> SAI5_TX_BCLK | BCLK (12.288 MHz) |
+| 37 | SAI5_RXD1 -> SAI5_TX_SYNC | LRCLK (48 kHz, 1-bit pulse) |
+| 35 | SAI5_RXD3 -> SAI5_TX_DATA0 | DAC data in |
+| 38 | SAI5_RXD0 -> SAI5_RX_DATA0 | ADC data out |
+| 3 / 5 | I2C3 SDA / SCL (3.3V side of the EVK's level shifter, 10k pull-ups) | SDA / SCL |
+| 39 | GND | GND |
+| 40 | SAI5_RXC -> GPIO3_IO20 | RST (active low) |
+
+It holds the codec in reset until MCLK runs (the PCM3168 doesn't answer on I2C while in reset), scans I2C3,
+and sets up a PCM3168 at 0x44-0x47 (as MP1 does). Then outputs 1-6 = inputs 1-6, and outputs
+7/8 are 440 Hz / 1 kHz sines at -6 dBFS. Every second it prints blocks per second (1500 for 32-frame blocks),
+late callbacks, DMA restarts, SAI FIFO errors, the callback's time and the inputs' peak levels.
+
+With no codec on I2C it runs a loopback test instead: jumper pin 35 to pin 38, and it checks that each slot
+comes back on its own channel, frame after frame.
+
+Results (2026-11-30), with the loopback jumper: TX and RX bit clocks 12.288 MHz, 1500 blocks/s, no DMA
+restarts. All 480287 frames in 10 s came back right (each slot on its own channel, in order), 65 frames
+(1.35 ms: two blocks and a frame) after they were sent. One SAI FIFO error at start (the TX FIFO is empty
+before the first DMA request).
+
+With the PCM3168 board (2026-11-30): the codec answers at 0x45 and its registers read back as set
+(0x40-0x42: c1 06 00, 0x50-0x51: 01 06). 1500 blocks/s, no DMA restarts, callback ~5 us. Inputs with nothing
+connected peak at -56 to -78 dBFS. Checked by ear: the sines play on outputs 7 and 8, and inputs pass through
+to outputs.
