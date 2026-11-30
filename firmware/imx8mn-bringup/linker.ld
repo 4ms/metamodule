@@ -83,12 +83,13 @@ SECTIONS
     } > RAM
 
     /* Mapped non-cacheable (mmu.cc): for memory a DMA master reads or writes while the CPU does,
-       such as DMA descriptor tables. 2MB-aligned, the MMU's block size, or empty. */
+       such as DMA descriptor tables. 2MB-aligned, the MMU's block size, or empty. Zeroed by mmu.cc. */
     .noncachable (NOLOAD) : {
         . = ALIGN(2M);
         _noncachable_start = .;
         *(.noncachable)
         *(.noncachable*)
+        *(NonCacheable)     /* MCUX drivers' AT_NONCACHEABLE_SECTION() */
         . = ALIGN(2M);
         _noncachable_end = .;
     } > RAM

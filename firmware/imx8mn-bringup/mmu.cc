@@ -102,4 +102,13 @@ extern "C" void mmu_enable() {
 	sctlr |= (SCTLR_M | SCTLR_C | SCTLR_I);
 	write_sctlr_el1(sctlr);
 	isb();
+
+	// .noncachable is NOLOAD, like .bss, but startup doesn't clear it: zero it here, before the C++ static
+	// constructors run
+	if (get_core_id() == 0) {
+		for (auto p = reinterpret_cast<volatile uint64_t *>(_noncachable_start);
+			 p < reinterpret_cast<volatile uint64_t *>(_noncachable_end);
+			 p++)
+			*p = 0;
+	}
 }
