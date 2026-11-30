@@ -25,6 +25,11 @@ alignas(4096) MMU::PageTable<1024 * 1024 * 1024, 0x00000000> L1;
 alignas(4096) MMU::PageTable<2 * 1024 * 1024, 0x00000000> L2_low;
 alignas(4096) MMU::PageTable<2 * 1024 * 1024, 0x40000000> L2_ddr;
 
+// The linker script's .noncachable section: 2MB-aligned (one level-2 block or more), or empty.
+// For memory that a DMA master reads or writes while the CPU does, e.g. DMA descriptor tables.
+extern char _noncachable_start[];
+extern char _noncachable_end[];
+
 static bool is_init = false;
 
 static void populate_tables() {
@@ -57,6 +62,10 @@ static void populate_tables() {
 	// blocks non-secure accesses (even speculative ones, which would give an SError).
 	L2_ddr.fill_block_entries(0x40000000, 0x56000000, MMU::MemType::Normal, MMU::AccessRW);
 	L2_ddr.fill_block_entries(0x58000000, 0x80000000, MMU::MemType::Normal, MMU::AccessRW);
+	L2_ddr.fill_block_entries(reinterpret_cast<uintptr_t>(_noncachable_start),
+							  reinterpret_cast<uintptr_t>(_noncachable_end),
+							  MMU::MemType::Noncache,
+							  MMU::AccessRW);
 	for (uint64_t a = 0x80000000; a < 0xC0000000; a += 1024 * 1024 * 1024)
 		L1.block_entry(a, MMU::MemType::Normal, MMU::AccessRW);
 
