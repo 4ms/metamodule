@@ -1,21 +1,12 @@
-// Patches on the SD card, through the firmware's own code: FatFileIO on SDCardOps (src/fs/fatfs), and
-// PatchFileIO (src/patch_file) to find them.
+// Patches on the SD card, through the firmware's own code: FatFileIO on SDCardOps (sd_card.cc), and PatchFileIO
+// (src/patch_file) to find them.
 #include "sd_patches.hh"
-// The firmware's filesystem headers first: the device header (which the SD driver includes) defines USB, which
-// would clobber MetaModule::Volume::USB
 #include "fs/fatfs/fat_file_io.hh"
 #include "patch_file/patch_fileio.hh"
-//
-#include "conf/sdcard_conf.hh"
-#include "fs/fatfs/sdcard_ops.hh"
 #include "platform.hh"
+#include "sd_card.hh"
 #include <cstdio>
 #include <span>
-
-// FatFS timestamps (the player only reads files)
-extern "C" DWORD get_fattime() {
-	return ((2026 - 1980) << 25) | (1 << 21) | (1 << 16);
-}
 
 namespace SDPatches
 {
@@ -23,14 +14,11 @@ namespace SDPatches
 using namespace MetaModule;
 
 std::vector<PatchText> read() {
-	static SDCardOps<SDCardConf> sd_ops;
-	static FatFileIO sdcard{&sd_ops, Volume::SDCard};
-
 	auto t0 = Platform::ticks();
-	if (!sdcard.mount_disk()) {
-		printf("No SD card, or no FAT partition on it\n");
+	auto card = SDCard::mount();
+	if (!card)
 		return {};
-	}
+	auto &sdcard = *card;
 
 	PatchDir root; // (name "": the root)
 	PatchFileIO::add_directory(sdcard, root);

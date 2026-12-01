@@ -3,6 +3,10 @@
 // The same engine and modules as the headless simulator (simulator/src/headless), which was benchmarked
 // under Linux on the same EVK.
 //
+// Plugins: the ones on the SD card are loaded first (plugins.cc: as the MetaModule loads them, with the
+// firmware's DynLoader), so patches can use their modules. Then each of their modules is run on its own, as a
+// test (test_plugin_modules()).
+//
 // The patches: from the SD card, if it has any (sd_patches.cc: found the way the MetaModule finds them, .yml
 // patch files in the root of the card's FAT partition and in folders one level down, e.g.
 // /patches/Djembe4verb.yml). With no card, or no patches on it, the ones built into the image (PLAYER_PATCHES,
@@ -33,6 +37,7 @@
 #include "platform.hh"
 #include "platform_audio.hh"
 #include "plugin/Plugin.hpp"
+#include "plugins.hh"
 #include "sd_patches.hh"
 #include "util/fixed_vector.hh"
 #include <algorithm>
@@ -41,6 +46,7 @@
 #include <cstdio>
 #include <list>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -89,14 +95,14 @@ struct RunResult {
 	float checksum = 0;
 };
 
-// Runs the patch for RunSamples samples, with silence in
-RunResult run(Player &p) {
+// Runs the patch for num_samples samples, with silence in
+RunResult run(Player &p, uint32_t num_samples = RunSamples) {
 	std::array<AudioConf::AudioInFrame, BlockSize> in{};
 	std::array<AudioConf::AudioOutFrame, BlockSize> out{};
 	float sum = 0;
 
 	auto start = Platform::ticks();
-	for (uint32_t i = 0; i < RunSamples; i += BlockSize) {
+	for (uint32_t i = 0; i < num_samples; i += BlockSize) {
 		p.audio->process(in, out);
 		sum += out[0].chan[0] + out[0].chan[1];
 	}
@@ -293,6 +299,22 @@ std::vector<PatchText> embedded_patch_texts() {
 	return patches;
 }
 
+// Loads patchdata into p. Returns false (and prints why) if it can't.
+bool load(Player &p, PatchData &patchdata, bool quiet = false) {
+	p.player = std::make_unique<PatchPlayer>();
+	active_player = p.player.get();
+	auto result = p.player->load_patch(patchdata);
+	if (!result.success) {
+		printf("  %-24s couldn't load: %s\n", p.name.c_str(), result.error_string.c_str());
+		return false;
+	}
+	p.audio = std::make_unique<AudioWrapper>(*p.player);
+	if (!quiet)
+		printf("  %-24s %3zu modules\n", p.name.c_str(), patchdata.module_slugs.size());
+	p.loaded = true;
+	return true;
+}
+
 bool load(Player &p, PatchText &patch) {
 	p.name = patch.name;
 
@@ -304,17 +326,132 @@ bool load(Player &p, PatchText &patch) {
 	// Patch files can have a load balance from MP1 (two cores): measure and balance here instead
 	patchdata.clear_load_balance();
 
-	p.player = std::make_unique<PatchPlayer>();
-	active_player = p.player.get();
-	auto result = p.player->load_patch(patchdata);
-	if (!result.success) {
-		printf("  %-24s couldn't load: %s\n", p.name.c_str(), result.error_string.c_str());
-		return false;
+	return load(p, patchdata);
+}
+
+//
+// Plugin module test: each module the plugins registered, on its own in a patch (its first 6 inputs and 8
+// outputs on the panel's jacks), for 1 s of audio with silence in. Shows they all load and run, and what each
+// costs: the load over an empty patch's (just the panel's hub module).
+//
+// Returns a patch of some of them ("PluginMix", about 50% load on one core), so plugin modules also play live,
+// and get split across cores.
+//
+std::optional<PatchData> test_plugin_modules() {
+	constexpr uint32_t TestSamples = SampleRate;
+	constexpr auto Hub = "4msCompany:HubMedium";
+
+	auto module_patch = [&](Plugins::Module const &m) {
+		PatchData patchdata;
+		patchdata.patch_name = m.slug;
+		patchdata.module_slugs = {Hub, m.slug};
+		for (auto i = 0u; i < std::min(m.num_inputs, 6u); i++)
+			patchdata.mapped_ins.push_back({.panel_jack_id = i, .ins = {{1, uint16_t(i)}}});
+		for (auto i = 0u; i < std::min(m.num_outputs, 8u); i++)
+			patchdata.mapped_outs.push_back({.panel_jack_id = i, .out = {1, uint16_t(i)}});
+		return patchdata;
+	};
+	// Loads and runs the patch. Returns its load (%), or nothing if it didn't load.
+	auto measure = [&](PatchData &patchdata) -> std::optional<double> {
+		Player p;
+		p.name = std::string_view{patchdata.patch_name};
+		if (!load(p, patchdata, true))
+			return {};
+		active_player = p.player.get();
+		p.player->rebalance_modules(PatchPlayer::Balance::UseStored);
+		auto r = run(p, TestSamples);
+		active_player = nullptr;
+		return run_ms(r) / (double(TestSamples) / SampleRate * 10.0);
+	};
+
+	PatchData empty;
+	empty.patch_name = "Empty";
+	empty.module_slugs = {Hub};
+	auto baseline = measure(empty).value_or(0);
+
+	auto modules = Plugins::modules();
+	printf("\nPlugin module test: each of the %zu modules on its own, 1 s of audio. Load over an empty patch's "
+		   "(%.2f%%):\n",
+		   modules.size(),
+		   baseline);
+
+	struct Result {
+		Plugins::Module module;
+		double load;
+	};
+	std::vector<Result> results;
+	unsigned failed = 0;
+	auto t0 = Platform::ticks();
+
+	for (auto const &m : modules) {
+		// (Printed first, so a module that crashes the player is named)
+		printf("  %-44s %2u in %2u out ", m.slug.c_str(), m.num_inputs, m.num_outputs);
+		auto patchdata = module_patch(m);
+		if (auto load = measure(patchdata)) {
+			printf(" load %6.2f%%\n", *load - baseline);
+			results.push_back({m, *load - baseline});
+		} else
+			failed++;
 	}
-	p.audio = std::make_unique<AudioWrapper>(*p.player);
-	printf("  %-24s %3zu modules\n", p.name.c_str(), patchdata.module_slugs.size());
-	p.loaded = true;
-	return true;
+
+	std::ranges::sort(results, std::greater{}, &Result::load);
+	printf("%zu modules ran, %u didn't load (%.1f s). The most expensive:\n",
+		   results.size(),
+		   failed,
+		   double(Platform::ticks() - t0) / double(Platform::ticks_per_sec()));
+	for (auto i = 0u; i < std::min<size_t>(results.size(), 10); i++)
+		printf("  %-44s load %6.2f%%\n", results[i].module.slug.c_str(), results[i].load);
+
+	// PluginMix: of the modules up to 10%, the most expensive of each plugin, then the next most expensive, up to
+	// 50% in all (and 16 modules). Module k's first output goes to panel output k, and panel input k % 6 to its
+	// first input.
+	constexpr double MaxModuleLoad = 10, MaxTotal = 50;
+	constexpr size_t MaxModules = 16;
+	std::vector<Result const *> picks;
+	std::vector<std::string_view> brands_picked;
+	double total = 0;
+	auto brand_of = [](std::string const &slug) {
+		return std::string_view{slug}.substr(0, slug.find(':'));
+	};
+	for (bool first_of_each_brand : {true, false}) {
+		for (auto const &r : results) {
+			bool picked = std::ranges::find(picks, &r) != picks.end();
+			bool brand_done = std::ranges::find(brands_picked, brand_of(r.module.slug)) != brands_picked.end();
+			if (picked || r.load > MaxModuleLoad || total + r.load > MaxTotal || picks.size() >= MaxModules ||
+				(first_of_each_brand && brand_done))
+				continue;
+			picks.push_back(&r);
+			brands_picked.push_back(brand_of(r.module.slug));
+			total += r.load;
+		}
+	}
+
+	PatchData mix;
+	mix.patch_name = "PluginMix";
+	mix.module_slugs = {Hub};
+	for (auto const *pick : picks) {
+		auto const &r = *pick;
+		auto id = uint16_t(mix.module_slugs.size());
+		auto k = id - 1u;
+		mix.module_slugs.push_back(r.module.slug);
+		if (r.module.num_outputs && k < 8)
+			mix.mapped_outs.push_back({.panel_jack_id = k, .out = {id, 0}});
+		if (r.module.num_inputs) {
+			auto jack = k % 6;
+			auto it = std::ranges::find(mix.mapped_ins, jack, &MappedInputJack::panel_jack_id);
+			if (it == mix.mapped_ins.end())
+				mix.mapped_ins.push_back({.panel_jack_id = jack, .ins = {{id, 0}}});
+			else
+				it->ins.push_back({id, 0});
+		}
+	}
+	if (mix.module_slugs.size() < 2)
+		return {};
+	printf("PluginMix: %zu of them, %.1f%% in all:", mix.module_slugs.size() - 1, total);
+	for (auto i = 1u; i < mix.module_slugs.size(); i++)
+		printf(" %s", mix.module_slugs[i].c_str());
+	printf("\n");
+	return mix;
 }
 
 //
@@ -510,16 +647,24 @@ int main() {
 
 	MetaModule::start_module_threads();
 
+	std::optional<PatchData> plugin_mix;
+	if (Plugins::load_from_sd_card())
+		plugin_mix = test_plugin_modules();
+
 	auto patches = SDPatches::read();
 	if (patches.empty()) {
 		printf("Playing the patches built into the image\n");
 		patches = embedded_patch_texts();
 	}
 
-	printf("Loading %zu patches:\n", patches.size());
-	players.resize(patches.size());
+	printf("Loading %zu patches:\n", patches.size() + (plugin_mix ? 1 : 0));
+	players.resize(patches.size() + (plugin_mix ? 1 : 0));
 	for (uint32_t i = 0; i < patches.size(); i++)
 		load(players[i], patches[i]);
+	if (plugin_mix) {
+		players.back().name = "PluginMix";
+		load(players.back(), *plugin_mix);
+	}
 	patches.clear();
 
 	// The benchmark (also with the codec board: so live and benchmark numbers are from the same patches and build)

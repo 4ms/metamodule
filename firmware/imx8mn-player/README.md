@@ -4,8 +4,9 @@ Runs the headless simulator patch player bare-metal on the four A53s of the 8MNA
 
 What it does:
 1. Raises VDD_ARM to 1.00V and the A53 clock to 1.5 GHz (same as `imx8mn-bringup` does).
-2. Registers the built-in plugins, then parses and loads the patches: the ones on the SD card if it has any
-   (see "Patches on the SD card" below), otherwise the ones built into the image (`PLAYER_PATCHES`).
+2. Registers the built-in plugins, loads the plugins on the SD card and tests each of their modules (see
+   "Plugins" below), then parses and loads the patches: the ones on the SD card if it has any (see "Patches on
+   the SD card"), otherwise the ones built into the image (`PLAYER_PATCHES`).
 3. Runs each patch, split across N cores the way the MetaModule firmware splits a patch (the engine's
    load balancer assigns modules to cores; every sample core 0 signals the other cores to play theirs,
    then they exchange cable values).
@@ -306,3 +307,79 @@ Live load, avg (max) %, and the benchmark's load:
 EnOsc_step_seq is the heaviest on 4 cores, at 32%: one module takes 29% of its time, and a module can't be
 split across cores. The small patches (Braids-Quad, QuadDrum, UntwistedBraid: 4-6 modules) cost about as much on
 4 cores as on 1: the cost of signalling the other cores every sample is about the same as the work.
+
+## Plugins (2026-11-30)
+
+The player loads MP2's plugins (`.mm2plugin`, AArch64) from the SD card with the firmware's own loader, as MP2
+does (`plugins.cc`). It looks where the MetaModule looks: `/metamodule-plugins`, `/user-plugins` and the root of
+the card's FAT partition. For each plugin file:
+- `PluginLoadUntar` (`src/dynload/untar_contents.hh`) unpacks it: the `.so` and json files into buffers, the
+  rest onto a 60MB RAM disk (MP1's size).
+- `DynLoader` (`src/dynload/dynloader.hh`) loads the `.so` and relocates it against the player's table of the
+  symbols plugins can use.
+- The SDK version is checked, `init()` registers the plugin's modules, and its metadata is registered.
+
+This is `PluginFileLoader`'s sequence without its state machine (its messages to the core with the
+filesystems) and without its abort rescue: a plugin that crashes in `init()` crashes the player.
+
+**Symbol table.** As on MP2 (`cmake/mp2.cmake`), the addresses of the SDK's API symbols
+(`metamodule-plugin-sdk/api-symbols-mp2.txt`) go in a `.symlist` section after linking, with the same scripts
+(`flashing/find_syms.py` and `zero-term.py`). All 1907 API symbols are in every image. To get there, the player now has:
+- `keep-symbols.cc` in `vcv_plugin_export`, and MP2's `KEEP` rules in `linker.ld`, so `--gc-sections` keeps
+  what plugins use and the player doesn't. The rules go before `*(.text*)`, because the first pattern that
+  matches an input section places it.
+- The real nanovg (with stb_image), in place of the headless build's partial stub. Its GUI-side functions
+  (pixel-buffer contexts, fontstash) are stubs in `plugin_host.cc`, since the player never draws.
+- The rest of `dirent.h`, as stubs in `system.cc`.
+
+**Firmware changes for the A53 (`CORE_CA53`):**
+- `src/dynload/dynloader.hh` invalidates the instruction cache the AArch64 way (`ic ialluis`: all cores), as
+  MP2 does, and includes the hardware-semaphore headers only for MP1.
+- `vcv_plugin/export/src/keep-symbols.cc` doesn't keep MP1's exidx lookup.
+
+`engine_include/` forwards `dynload/dynloader.hh`, `ld.h` and `conf/plugin_file_conf.hh` (`.mm2plugin`) ahead of
+the simulator's stubs and MP1's conf.
+
+**Module test.** With plugins loaded, the player runs each of their modules on its own in a patch: its first 6
+inputs and 8 outputs on the panel's jacks, for 1 s of silence in. It prints each one's load over an empty
+patch's (0.19% on 4 cores). Then it makes "PluginMix" out of the modules at 10% or less: the most expensive of
+each plugin, then the next most expensive, up to 50% in all. PluginMix is benchmarked and played live with the
+other patches, so plugin modules also run on the aux cores.
+
+**Results.** On the card: Fundamental, Bogaudio, Venom, CountModula, RebelTech and kocmoc, all built with
+SDK 2.4. All 6 load, in 7.4 s in all, and register 357 modules. Their other files fill 42 of the RAM disk's
+59 MB.
+
+| Plugin | File | Code | Modules | Files on the RAM disk | Load time |
+|---|---|---|---|---|---|
+| Bogaudio | 13046 kB | 3319 kB | 106 | 297 | 1563 ms |
+| CountModula | 22756 kB | 6323 kB | 126 | 326 | 2813 ms |
+| Fundamental | 3483 kB | 1130 kB | 39 | 175 | 444 ms |
+| RebelTech | 1542 kB | 347 kB | 6 | 40 | 176 ms |
+| Venom | 20371 kB | 2867 kB | 69 | 645 | 2303 ms |
+| kocmoc | 992 kB | 395 kB | 11 | 22 | 132 ms |
+
+All 357 modules load and run, on 1, 2 and 4 cores. The most expensive alone, on 4 cores (polling): Venom
+Oscillator 24.5%, Venom VCOUnit 16.3%, Bogaudio PEQ14 14.9%, Venom WaveFolder 14.3%, Venom XM_OP 14.0%.
+PluginMix is 8 modules from all 6 plugins: Bogaudio FFB and EightFO, kocmoc DIOD and LADR, Venom WaveMultiplier,
+Fundamental Delay, CountModula HyperManiacalLFO, RebelTech Tonic. (The last pick depends on the measurements: on
+2 cores it was Bogaudio EQS instead of EightFO.) Live, with no late blocks or SAI errors:
+
+| PluginMix | Benchmark | Live avg (max) |
+|---|---|---|
+| 1 core | 47.2% | 49.1% (50.5%) |
+| 2 cores (SGI): 3 and 5 modules | 34.6% | 38.7% (39.0%) |
+| 4 cores (poll): 2 modules each | 23.6% | 25.5% (25.8%) |
+
+The 24 patches on the card play as before with the plugins loaded.
+
+**Not done yet:**
+- **Plugins' own files at runtime:** plugins can't read their files from the RAM disk while running. The player
+  has no file syscalls (the firmware's `src/fs/syscall`), so `fopen()` fails. A plugin that loads samples or
+  wavetables when a module is created gets none.
+- **A53 errata:** the SDK builds MP2 plugins with `-mcpu=cortex-a35` and without the Cortex-A53 errata
+  workarounds that the player itself is built with (`-mfix-cortex-a53-835769`, linker
+  `--fix-cortex-a53-843419`). The i.MX8MN's A53 is r0p4, which has both errata. They're rare, but a Pro plugin
+  build should add them. They're harmless on the A35.
+- **Abort rescue:** `PluginFileLoader`'s rescue from a crash in `init()`.
+- **Unloading:** the player never unloads a plugin.

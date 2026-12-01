@@ -75,6 +75,16 @@ add_subdirectory(${LIBDIR}/thorvg thorvg)
 add_subdirectory(${LIBDIR}/patch-serial patch-serial)
 
 add_subdirectory(${FWDIR}/vcv_plugin vcv_plugin)
+# References what plugins may use but the player doesn't, so it's linked in (as MP1 and MP2 do)
+target_sources(vcv_plugin_export PRIVATE ${FWDIR}/vcv_plugin/export/src/keep-symbols.cc)
+# (keep-symbols.cc: AArch64, so no MP1 exidx lookup to keep)
+target_compile_definitions(vcv_plugin_export PRIVATE CORE_CA53)
+# nanovg, which plugins use (the headless build has a partial stub instead): as vcv_plugin/export/CMakeLists.txt
+# adds it when not headless
+add_subdirectory(${FWDIR}/vcv_plugin/export/nanovg nanovg)
+target_include_directories(nanovg PRIVATE ${FWDIR}/src)
+target_link_libraries(nanovg PRIVATE metamodule::rack-interface)
+target_link_libraries(vcv_plugin_export PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,nanovg>")
 target_include_directories(vcv_plugin_internal BEFORE PRIVATE ${PANEL_DIR})
 target_include_directories(vcv_plugin_export PRIVATE ${PANEL_DIR})
 
@@ -189,11 +199,17 @@ function(add_player num_cores mode)
 
   add_executable(${target}
     player.cc
+    sd_card.cc
     sd_patches.cc
+    plugins.cc
+    plugin_host.cc
+    # The plugin loader: the firmware's, as MP2 builds it
+    ${FWDIR}/src/dynload/dynloader.cc
+    ${FWDIR}/src/mp2-stubs/dynload/exidx_registry.cc
+    ${FWDIR}/src/fs/asset_drive/untar.cc
     ${CMAKE_CURRENT_BINARY_DIR}/patches.S
     ${FWDIR}/src/core_a35/async_thread_control.cc
     ${FWDIR}/src/hardware_support/filesystem_helpers.cc
-    ${SIMDIR}/src/headless/nanovg.cc
     ${SIMDIR}/src/headless/gui_stubs.cc
     ${SIMDIR}/stubs/svg.cc
     ${FWDIR}/src/gui/pages/module_view/element_layout.cc
@@ -237,6 +253,7 @@ function(add_player num_cores mode)
     CPU_MIMX8MN6DVTJZ_ca53
     MDRIVLIB_SMP_NUM_CORES=${num_cores}
     $<$<STREQUAL:${mode},poll>:MDRIVLIB_SMP_POLL>
+    METAMODULE_ELF64 # plugins are AArch64 ELFs (MP2's)
   )
   target_compile_options(${target} PRIVATE -Wall -Wno-double-promotion)
 
@@ -261,7 +278,15 @@ function(add_player num_cores mode)
   )
   set_target_properties(${target} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/linker.ld)
 
+  # The symbols plugins can use: the table of their addresses goes in the .symlist section, as on MP2
+  # (cmake/mp2.cmake, with the same scripts). Their names are in the SDK (api-symbols-mp2.txt).
+  set(symlist ${CMAKE_CURRENT_BINARY_DIR}/${target}-symlist.yaml)
   add_custom_command(TARGET ${target} POST_BUILD
+    COMMAND python3 ${FWDIR}/flashing/find_syms.py --symbols ${FWDIR}/metamodule-plugin-sdk/api-symbols-mp2.txt
+            --elf $<TARGET_FILE:${target}> --out ${symlist}
+    COMMAND python3 ${FWDIR}/flashing/zero-term.py --in ${symlist} --out ${symlist}
+            --pad-to-section $<TARGET_FILE:${target}> .symlist
+    COMMAND ${CMAKE_OBJCOPY} --update-section .symlist=${symlist} $<TARGET_FILE:${target}>
     COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${target}> ${CMAKE_CURRENT_BINARY_DIR}/${target}.bin
     COMMAND ${CMAKE_SIZE_UTIL} $<TARGET_FILE:${target}>
   )

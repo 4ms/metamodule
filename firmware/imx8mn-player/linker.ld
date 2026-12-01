@@ -20,6 +20,13 @@ SECTIONS
         KEEP(*(.text.boot))     /* _Reset first */
         . = ALIGN(2048);
         KEEP(*(.vector_table))
+        /* What plugins can use, though the player doesn't, as MP2 keeps it (system/linker/stm32mp2xx_ca35.ld).
+           Before *(.text*): an input section goes where the first pattern that matches it says. */
+        KEEP(*vcv_plugin*:(.text*))
+        KEEP(*jansson*:(.text*))
+        KEEP(*pffft*:(.text*))
+        KEEP(*nanovg*:(.text*))         /* (MP2's is in its vcv_plugin library) */
+        KEEP(*system.cc.obj(.text*))    /* newlib's lock functions (system.cc), which plugins import */
         *(.text)
         *(.text*)
         KEEP (*(.init))
@@ -29,10 +36,23 @@ SECTIONS
 
     .rodata : {
         . = ALIGN(8);
+        /* Vtables and typeinfo of the plugin API classes, which plugins import even when the player doesn't
+           use them (each is in its own COMDAT section, which --gc-sections drops if unused), as on MP2 */
+        KEEP(*vcv_plugin*:(.rodata._ZTV* .rodata._ZTI* .rodata._ZTS*))
         *(.rodata)
         *(.rodata*)
         *(.gcc_except_table*)
         . = ALIGN(8);
+    } > DDR
+
+    /* The names and addresses of the symbols plugins can use (src/dynload/host_sym_list.hh), filled in
+       after linking (find_syms.py, see CMakeLists.txt), as on MP2. Fixed size, so filling it in moves nothing. */
+    .symlist : {
+        . = ALIGN(8);
+        _A7_SYMS = .;
+        BYTE(0)
+        . = _A7_SYMS + 1M;
+        _A7_SYMS_END = .;
     } > DDR
 
     /* C++ exceptions: the unwind tables, registered by system/eh_frame_ca35.cc (no crtbegin.o).

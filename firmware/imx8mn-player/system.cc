@@ -167,6 +167,32 @@ extern "C" void *readdir(void *) {
 extern "C" int closedir(void *) {
 	return 0;
 }
+// The rest of dirent.h, which plugins can import (the firmware's src/fs/dirent/dirent.cc doesn't do these either)
+extern "C" int alphasort(const void *, const void *) {
+	return -1;
+}
+extern "C" int dirfd(void *) {
+	return -1;
+}
+extern "C" void *fdopendir(int) {
+	return nullptr;
+}
+extern "C" int readdir_r(void *, void *, void **result) {
+	if (result)
+		*result = nullptr;
+	return ENOENT;
+}
+extern "C" void rewinddir(void *) {
+}
+extern "C" int scandir(const char *, void *, void *, void *) {
+	errno = ENOENT;
+	return -1;
+}
+extern "C" void seekdir(void *, long) {
+}
+extern "C" long telldir(void *) {
+	return -1;
+}
 
 //
 // Heap: from the end of the image to the end of the RAM region (linker.ld)

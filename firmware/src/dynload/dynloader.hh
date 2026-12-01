@@ -1,9 +1,11 @@
 #pragma once
 #include "CoreModules/dump.hh"
-#include "conf/hsem_conf.hh"
 #include "debug.hh"
 #include "drivers/cache.hh"
+#if !defined(CORE_CA35) && !defined(CORE_CA53)
+#include "conf/hsem_conf.hh"
 #include "drivers/hsem.hh"
+#endif
 #include "dynload/code_buffer.hh"
 #include "dynload/loaded_plugin.hh"
 #include "elf_process/elf_file.hh"
@@ -161,8 +163,8 @@ private:
 		// Invalidate any instructions in the Instruction cache, forcing the processor
 		// to read the new code from main memory
 		mdrivlib::SystemCache::clean_dcache_by_range(codeblock.data(), codeblock.size());
-#if defined(CORE_CA35)
-		// MP2: one instruction does both cores
+#if defined(CORE_CA35) || defined(CORE_CA53)
+		// AArch64 (MP2, i.MX8MN): one instruction does all the cores
 		mdrivlib::SystemCache::invalidate_icache_inner_shareable();
 #else
 		mdrivlib::SystemCache::invalidate_icache();
