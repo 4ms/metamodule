@@ -1,7 +1,7 @@
 // C/C++ runtime support for the player on the four A53 cores: console, heap, newlib's locks, and the
 // per-core state that newlib and libsupc++ keep in globals (errno, the C++ exception globals).
 //
-// Same roles as MP2's system/sbrk_ca35.cc, lock_ca35.cc and reent_ca35.cc, simplified: here each core
+// Same roles as MP2's system/sbrk_ca35.cc, lock_aarch64.cc and reent_ca35.cc, simplified: here each core
 // has one process (its main loop: the player takes no locks in interrupts), so a lock is owned by a core.
 #include "fsl_device_registers.h"
 #include <array>

@@ -1,5 +1,5 @@
 // The A35's heap for newlib malloc (MP2). A minimal version of firmware/system/sbrk.cc (which also
-// shares the heap with the plugin arena). The M33 uses system/sbrk_mp2.cc.
+// shares the heap with the plugin arena). The M33 uses system/sbrk_coproc.cc.
 //
 // The heap is a region of DDR of its own, _A35_HEAP (system/linker/memory_mp2.ld). It's outside the
 // DDR that TF-A opens to secure masters, so the first call here opens it to the A35 in the DDR

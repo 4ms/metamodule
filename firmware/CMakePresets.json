@@ -102,6 +102,27 @@
       }
     },
     {
+      "name": "prox",
+      "description": "MetaModule prox (pro on i.MX8M Nano): A53 + M7",
+      "generator": "Ninja",
+      "binaryDir": "build-prox",
+      "cacheVariables": {
+        "METAMODULE_PLATFORM":  { "type": "STRING", "value": "imx8m" },
+        "TOOLCHAIN_BASE_DIR":   { "type": "FILEPATH", "value": "" },
+        "CMAKE_TOOLCHAIN_FILE": { "type": "STRING", "value": "cmake/aarch64-none-elf-gcc.cmake" },
+        "PROX_EVK":             { "type": "BOOL", "value": "OFF" }
+      }
+    },
+    {
+      "name": "prox-evk",
+      "description": "MetaModule prox on the 8MNANOLPD4-EVK with a PCM3168 module (until p1 boards have the i.MX8MN)",
+      "inherits": "prox",
+      "binaryDir": "build-prox-evk",
+      "cacheVariables": {
+        "PROX_EVK":             { "type": "BOOL", "value": "ON" }
+      }
+    },
+    {
       "name": "audible",
       "inherits": "full",
       "cacheVariables": {
@@ -140,6 +161,14 @@
     {
       "name": "mp2-test-carrier",
       "configurePreset": "mp2-test-carrier"
+    },
+    {
+      "name": "prox",
+      "configurePreset": "prox"
+    },
+    {
+      "name": "prox-evk",
+      "configurePreset": "prox-evk"
     }
   ]
 }

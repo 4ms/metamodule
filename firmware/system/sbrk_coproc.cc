@@ -1,4 +1,4 @@
-// Heap for newlib malloc: grows from _sheap to _eheap (the .heap section in the linker script).
+// Heap for newlib malloc on the coprocessors (MP2's M33, prox's M7): grows from _sheap to _eheap (the .heap section in the linker script).
 // A minimal version of firmware/system/sbrk.cc (which also shares the heap with the plugin arena).
 //
 // Like MP1's plugin arena slabs, a block can be claimed from the top of the heap region, out of

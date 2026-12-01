@@ -1,4 +1,4 @@
-// newlib's locks, for the A35's two cores (MP2): MP1's (system/lock.cc), ported. The toolchain's
+// newlib's locks, for the AArch64 cores (MP2's A35s, prox's A53s): MP1's (system/lock.cc), ported. The toolchain's
 // newlib uses retargetable locking, and its own versions of these do nothing; defining them here
 // replaces them (libc's lock.o).
 //
@@ -18,7 +18,9 @@
 // (metamodule-plugin-sdk plugin-libc/glue/mp2_locks.c defines their static locks: plugins call these
 // functions on them).
 
+#include "core_a7/smp_api.hh"
 #include "drivers/interrupt_control.hh"
+#include "drivers/smp.hh"
 #include "reent_mm.hh"
 #include <array>
 #include <atomic>
@@ -31,7 +33,7 @@ namespace
 {
 // The interrupts that take locks (bit n in __lock::irqs_to_reenable is LockingIRQs[n])
 constexpr std::array LockingIRQs{
-	SGI1_IRQn, // SMPCommand::ReadPatchGuiElements, on core 1
+	mdrivlib::SMPControl::IRQn(SMPCommand::ReadPatchGuiElements), // on core 1
 };
 
 // Disables the interrupts that take locks and can preempt proc, returning the ones it disabled

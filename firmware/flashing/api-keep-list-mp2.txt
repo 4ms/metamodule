@@ -9,7 +9,7 @@
 #     (src/mp2-stubs/dynload/exidx_registry.cc). MP1 plugins have their own, and find their exidx
 #     tables with mm_host_find_exidx.
 #   - The lock functions and C++ exception globals: plugins use the firmware's, which work across
-#     the A35's two cores (system/lock_ca35.cc, system/per_core_ca35.cc).
+#     the A35's two cores (system/lock_aarch64.cc, system/per_core_ca35.cc).
 
 MetaModule::register_module
 MetaModule::register_context_menu
@@ -63,7 +63,7 @@ _Unwind_Resume_or_Rethrow
 _Unwind_SetGR
 _Unwind_SetIP
 
-# newlib's lock functions (system/lock_ca35.cc), which work across both cores: plugins import them
+# newlib's lock functions (system/lock_aarch64.cc), which work across both cores: plugins import them
 # instead of the toolchain libc's, which do nothing
 __retarget_lock_init
 __retarget_lock_init_recursive

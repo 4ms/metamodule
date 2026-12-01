@@ -2,9 +2,9 @@
 #include "pr_dbg.hh"
 #include <array>
 
-// MP2 version of src/dynload/exidx_registry.cc. AArch64 has no .ARM.exidx tables: a plugin's unwind
+// The AArch64 (MP2, prox) version of src/dynload/exidx_registry.cc. AArch64 has no .ARM.exidx tables: a plugin's unwind
 // info is its .eh_frame (DWARF), which we register with libgcc's unwinder, as the firmware does its
-// own (system/eh_frame_ca35.cc). Plugins import that unwinder (_Unwind_*), so an exception can
+// own (system/eh_frame_aarch64.cc). Plugins import that unwinder (_Unwind_*), so an exception can
 // unwind through plugin and firmware frames. Same API as MP1's: unwind_table is the .eh_frame's
 // address (the SDK ends it with a zero terminator), and num_entries isn't used.
 

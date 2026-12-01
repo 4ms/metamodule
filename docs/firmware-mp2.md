@@ -221,7 +221,7 @@ MIDI and USB drive class drivers on an xHCI driver (see Host mode, below). The M
   below 0xE0000000 because that's the M33's private peripheral bus, and the M33 reads and writes the
   top of the heap for the developer drive. If RISAF4 is locked, the heap is the rest of the A35's
   RAM instead (about 90MB, too little for big plugins), and the A35 says so on the console at boot.
-- **Locks**: the toolchain's newlib has retargetable locks that do nothing. `system/lock_ca35.cc`
+- **Locks**: the toolchain's newlib has retargetable locks that do nothing. `system/lock_aarch64.cc`
   is MP1's `system/lock.cc`, ported: spin locks owned by a process (a core's main loop, or one of
   its interrupts: `system/reent_ca35.cc`). Taking a lock disables the interrupts on the same core
   that take locks and could preempt the owner (so far, core 1's ReadPatchGuiElements SGI). Audio
@@ -248,10 +248,10 @@ MP2-only files in `firmware/`:
 - `src/core_intercom/shared_index.hh`: pointers to the objects the A35 and M33 share
 - `cmake/mp2.cmake`, `cmake/aarch64-none-elf-gcc.cmake`, `cmake/arch_mp25x*.cmake`
 - `system/linker/memory_mp2.ld`, `system/linker/stm32mp2xx_*.ld`, `system/mmu_ca35.cc`
-- `system/sbrk_ca35.cc`: the A35's heap; `system/sbrk_mp2.cc`: the M33's. Temporary, until MP2 uses
+- `system/sbrk_ca35.cc`: the A35's heap; `system/sbrk_coproc.cc`: the M33's. Temporary, until MP2 uses
   MP1's allocation (`system/sbrk.cc`)
-- `system/lock_ca35.cc`, `system/reent_ca35.cc`: newlib's locks, and per-process runtime state
-- `system/eh_frame_ca35.cc`: registers the unwind tables for C++ exceptions
+- `system/lock_aarch64.cc`, `system/reent_ca35.cc`: newlib's locks, and per-process runtime state
+- `system/eh_frame_aarch64.cc`: registers the unwind tables for C++ exceptions
   (the A35 links without `crtbegin.o`)
 - `lib/cmsis-device/stm32mp257d/`: the patched MP2 CMSIS device files
 - `lib/stm32-hal/stm32mp2/`: ST HAL. Note that ST's `POSITION_VAL` is broken on

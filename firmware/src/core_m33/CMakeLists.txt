@@ -88,7 +88,7 @@ add_executable(
   ${FWDIR}/src/fs/fatfs/fattime.cc
   ${FWDIR}/src/fs/helpers.cc
   ${FWDIR}/src/fs/time_convert.cc
-  ${FWDIR}/system/sbrk_mp2.cc
+  ${FWDIR}/system/sbrk_coproc.cc
   ${FWDIR}/system/libc_stub.c
   # USB device: MP1's classes and device manager, on our usbd_conf.cc
   usbd_conf.cc

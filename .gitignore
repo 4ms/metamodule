@@ -2,6 +2,7 @@ build/
 build-headless/
 build-layout-check/
 build-mp2*/
+build-prox*/
 LOCAL/
 LOCAL
 *.hex

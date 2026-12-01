@@ -8,9 +8,9 @@ NXP's current device repo (nxp-mcuxpresso/mcux-devices-imx) only has the Cortex-
 the 8MN. The A53 header (MIMX8MN6_ca53.h) is from the legacy MCUXpresso SDK, as kept by Zephyr.
 
 Build with -DCPU_MIMX8MN6DVTJZ_ca53 (selects the A53 header in fsl_device_registers.h).
-Unmodified.
+Modified: see "Changes" below.
 
-Cortex-M7 files (the M7 firmware, imx8mn-player/core_m7):
+Cortex-M7 files (the M7 firmware: src/core_m7, and imx8mn-player/core_m7):
   Include/MIMX8MN6_cm7.h, MIMX8MN6_cm7_COMMON.h, MIMX8MN6_cm7_features.h, system_MIMX8MN6_cm7.h
   Include/periph/PERI_*.h (the ones MIMX8MN6_cm7.h includes)
   Source/system_MIMX8MN6_cm7.c, Source/gcc/startup_MIMX8MN6_cm7.S, Source/gcc/MIMX8MN6xxxJZ_ram.ld
@@ -21,4 +21,8 @@ License: BSD-3-Clause (see SPDX headers)
 
 Build with -DCPU_MIMX8MN6DVTJZ_cm7 (selects the M7 headers in periph/) and -DCPU_MIMX8MN6DVTJZ (selects them in
 fsl_device_registers.h above, which is the older SDK's, and which system_MIMX8MN6_cm7.c includes).
-Unmodified.
+Modified: see "Changes" below.
+
+Changes (in MIMX8MN6_ca53.h and MIMX8MN6_cm7_COMMON.h):
+- The USB OTG1 controller's base pointer is USB_OTG1, not USB: a USB macro breaks MetaModule's Volume::USB
+  (src/fs/volumes.hh) wherever the device header comes first. (USB_BASE_PTRS uses the new name.)

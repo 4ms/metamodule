@@ -1,6 +1,6 @@
 // Registers the app's unwind tables (.eh_frame) with libgcc's unwinder, so C++ exceptions work.
-// Normally crtbegin.o does this, but the A35 app links without the startup files (-nostartfiles).
-// See the .eh_frame section in system/linker/stm32mp2xx_ca35.ld.
+// Normally crtbegin.o does this, but the AArch64 apps (MP2, prox) link without the startup files (-nostartfiles).
+// See the .eh_frame section in their linker scripts (system/linker/stm32mp2xx_ca35.ld, imx8mn_ca53.ld).
 
 extern "C" {
 extern const char __eh_frame_start[];

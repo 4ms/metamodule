@@ -124,7 +124,7 @@ add_library(platform OBJECT
   m7.cc
   m7_firmware.S
   system.cc
-  ${FWDIR}/system/eh_frame_ca35.cc
+  ${FWDIR}/system/eh_frame_aarch64.cc
   ${FWDIR}/imx8mn-bringup/mmu.cc
   ${TARGET_DIR}/boot/startup_ca53.s
   ${TARGET_DIR}/boot/aux_core_startup.s
@@ -144,8 +144,9 @@ add_library(platform OBJECT
 )
 target_include_directories(platform PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}
-  ${MDRIVLIB}
   ${TARGET_DIR}
+  ${MDRIVLIB}/target/imx8mn
+  ${MDRIVLIB}
   ${LIBDIR}/cpputil
   ${LIBDIR}/cmsis/Core_AArch64/Include
   ${LIBDIR}/cmsis-device/imx8mn6/Include
@@ -225,7 +226,7 @@ function(add_player num_cores mode)
     plugin_host.cc
     # The plugin loader: the firmware's, as MP2 builds it
     ${FWDIR}/src/dynload/dynloader.cc
-    ${FWDIR}/src/mp2-stubs/dynload/exidx_registry.cc
+    ${FWDIR}/src/dynload/exidx_registry_aarch64.cc
     ${FWDIR}/src/fs/asset_drive/untar.cc
     ${CMAKE_CURRENT_BINARY_DIR}/patches.S
     ${FWDIR}/src/core_a35/async_thread_control.cc
@@ -252,6 +253,7 @@ function(add_player num_cores mode)
     ${FWDIR}
     ${SIMDIR}
     ${TARGET_DIR}
+    ${MDRIVLIB}/target/imx8mn
     ${MDRIVLIB}
     ${LIBDIR}/cmsis/Core_AArch64/Include
     ${LIBDIR}/cmsis-device/imx8mn6/Include
@@ -344,6 +346,7 @@ target_include_directories(imx8mn-sdtest PRIVATE
   ${FWDIR}/src/fs/fatfs
   ${LIBDIR}/fatfs/source
   ${TARGET_DIR}
+  ${MDRIVLIB}/target/imx8mn
   ${MDRIVLIB}
   ${LIBDIR}/cmsis/Core_AArch64/Include
   ${LIBDIR}/cmsis-device/imx8mn6/Include
@@ -381,6 +384,7 @@ add_executable(imx8mn-audiotest
 target_include_directories(imx8mn-audiotest PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}
   ${TARGET_DIR}
+  ${MDRIVLIB}/target/imx8mn
   ${MDRIVLIB}
   ${LIBDIR}/cpputil
   ${LIBDIR}/cmsis/Core_AArch64/Include

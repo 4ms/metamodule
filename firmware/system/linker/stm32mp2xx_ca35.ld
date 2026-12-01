@@ -27,8 +27,8 @@ SECTIONS
 		KEEP(*vcv_plugin*:(.text*))
 		KEEP(*jansson*:(.text*))
 		KEEP(*pffft*:(.text*))
-		/* newlib's lock functions, which plugins import (system/lock_ca35.cc) */
-		KEEP(*lock_ca35*(.text*))
+		/* newlib's lock functions, which plugins import (system/lock_aarch64.cc) */
+		KEEP(*lock_aarch64*(.text*))
 					/* Todo: check if we need the next 3 lines */
 		*(.glue_7)         /* glue arm to thumb code */
 		*(.glue_7t)        /* glue thumb to arm code */
@@ -54,7 +54,7 @@ SECTIONS
 	} > ROM
 
 	/* C++ exception handling: the unwind tables. We link without crtbegin.o/crtend.o, so the
-	   app registers them with the unwinder itself (system/eh_frame_ca35.cc), and the zero
+	   app registers them with the unwinder itself (system/eh_frame_aarch64.cc), and the zero
 	   word that crtend.o normally provides terminates them. */
 	.eh_frame :
 	{

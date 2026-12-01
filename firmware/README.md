@@ -16,3 +16,5 @@ The following guides are available:
 - [Firmware Boot Process](../docs/Firmware-Boot.md)
 
 - [Plugins](../docs/Plugins.md)
+
+- [MP2 (pro) firmware](../docs/firmware-mp2.md), and [prox (pro on i.MX8M Nano)](../docs/firmware-prox.md)

@@ -1,0 +1,120 @@
+# MetaModule prox firmware (pro on i.MX8M Nano)
+
+Firmware for the MetaModule Pro hardware (the p1 prototype's panel, jack board, controls and screen) with an NXP
+i.MX8M Nano: 4x Cortex-A53 (AArch64, non-secure EL1 under NXP's TF-A) + Cortex-M7. It mirrors the MP2 firmware
+(`docs/firmware-mp2.md`), and is meant to replace it: the A53s take the A35s' role, the M7 the M33's.
+
+It's built from the same `firmware/` directory as MP1 and MP2, selected by the `METAMODULE_PLATFORM` CMake
+variable (`imx8m`: the `prox*` presets set it). The A53 binary is built by `firmware/cmake/imx8m.cmake`, and the
+M7 firmware is a separate CMake project in `firmware/src/core_m7/`, built as an ExternalProject and embedded in
+the A53 image.
+
+Until the i.MX8MN is wired to a p1 board, it runs on the **8MNANOLPD4-EVK**, with a PCM3168 codec module on
+J1003 (`src/prox/conf/README.md`).
+
+## Building
+
+From `firmware/`:
+
+```
+cmake --preset prox-evk -DTFTP_DIR=/private/tftpboot
+cmake --build --preset prox-evk
+
+# OR:
+
+make PRESET=prox-evk
+```
+
+The `prox` preset is for the p1 board; its i.MX8MN pins aren't assigned yet, so it builds with the EVK's (and
+says so).
+
+Produces `build-prox-evk/main_a53.elf` and `build-prox-evk/main.bin`, with the M7 image (`core_m7/main_m7.bin`)
+embedded. With `TFTP_DIR` set, `main.bin` is copied there after each build.
+
+As on MP2, the assets image (module faceplates, fonts) is embedded: MP1's `build/assets.uimg` (set
+`PROX_ASSETS_UIMG` to use another) with the SVGs from `firmware/assets-svg/`, so build MP1 first. The plugin API
+symbols are MP2's (`metamodule-plugin-sdk/api-symbols-mp2.txt`): prox runs MP2's `.mm2plugin` files.
+
+## Running
+
+At the EVK's U-Boot prompt:
+
+```
+tftp 0x40480000 main.bin && dcache off && icache off && go 0x40480000
+```
+
+The console is UART2 (the EVK's USB debug port, first interface). The M7's own UART (UART4, the second
+interface) only has its startup line and fault reports.
+
+## What runs
+
+- **A53 core 0:** starts everything (CPU clock to 1.5 GHz, the M7), then plays the audio, as on MP1 and MP2:
+  `src/audio/audio.cc` in the SDMA interrupt, on the codec (SAI5, `mdrivlib`'s i.MX8MN `SaiTdmPeriph` and
+  `CodecPCM3168`). Its main loop also sends core 1's and the M7's console output to the UART.
+- **A53 core 1:** the GUI (MP2's `Ui` and `LvglDisplay`, so MP1's pages), and its share of the patch (MP1's
+  `AuxPlayer`). Plugins load as on MP2. There's no display driver yet: the GUI renders into the framebuffer, and
+  nothing scans it out. It can be navigated from the console (arrows or a/d turn, Enter clicks, Backspace is Back),
+  and the framebuffer read with a debugger.
+- **A53 cores 2, 3:** not used yet.
+- **M7:** patch storage (MP1's `PatchStorage`, as MP2's M33 runs it: `src/core_m7/storage_messages.hh`) on the SD
+  card (uSDHC2) and the NOR flash volume. There's no NOR flash driver yet, so that volume is in RAM
+  (`src/prox-stubs/drivers/qspi_flash_driver.hh`): the default patches are there, and settings saved to it are lost
+  at reset.
+- **Not yet:** the controls, USB, MIDI, jack sense, the display, NOR flash, WiFi, async module threads, libc file
+  access to the SD card from modules.
+
+## Inter-core
+
+The shared objects are MP2's (`src/core_intercom/shared_index.hh`), in `_SHAREDMEM`, non-cacheable on both CPUs.
+The STM32MP's HSEM and IPCC, which MetaModule's shared code uses, are emulated by mdrivlib's i.MX8MN target
+(`lib/mdrivlib/target/imx8mn/drivers/`):
+
+- `hsem.hh`: `HWSemaphore` on the SEMA4 (16 gates; a gate knows which CPU holds it: the A53s are processor 1, the
+  M7 processor 2), plus a per-CPU process ID, as the HSEM has. Its unlock interrupts are an event flag in shared
+  memory and a Messaging Unit (MU) interrupt.
+- `ipcc.hh`: the IPCC's half-duplex channels: a flag per channel in shared memory, and an MU interrupt.
+- `intercore_hw.hh`: the shared block they use, at `_INTERCORE_HW`, and the M7's boot breadcrumbs.
+
+## Memory
+
+The memory map is `system/linker/memory_prox.ld` (`src/prox-stubs/ld.h` brings it into C++):
+
+| Region | Address | |
+|---|---|---|
+| A53 image | 0x40480000-0x55FFFFFF | code, data, bss, stacks, `.noncachable` (DMA descriptors) |
+| (OP-TEE) | 0x56000000-0x57FFFFFF | unmapped |
+| A53 heap | 0x58000000-0x7FFFFFFF | 640MB |
+| (reserved) | 0x80000000-0x81FFFFFF | unused: see below |
+| Shared | 0x82000000-0x83FFFFFF | non-cacheable on both |
+| DMA buffers | 0x84000000-0x841FFFFF | audio, A53 non-cacheable |
+| Framebuffers | 0x86000000-0x87FFFFFF | |
+| M7 | 0x88000000-0x89FFFFFF | its code, data and heap; its stack is in its DTCM |
+
+Found on the EVK, all with NXP's boot image:
+
+- **0x80000000-0x80FFFFFF** (where Linux device trees reserve the M7's memory) is restricted by the boot firmware:
+  the uSDHC's DMA and the debugger's memory port can't read or write it. The M7 can run from it, but a DMA into its
+  data is lost. So nothing is there.
+- **The M7's TCMs** can't be reached by other bus masters while the M7 runs: A53 reads return a stale word, and DMA
+  writes are lost. So the M7's DMA buffers are never on its stack (the SD card driver bounces them).
+- **The M7's write-back cache:** dirty lines written back to DDR never arrive. Memory still held what was there
+  before, even after `SCB_CleanDCache()`. Its own memory is mapped write-through instead
+  (`src/core_m7/system_init.cc`). NXP's own M7 examples don't cache DDR at all.
+- **UART2** (the console) is the A53s' only (TF-A's RDC setup): the M7 can't write to it, so the A53s send its
+  console buffer on. UART4 is the M7's.
+
+## Layout
+
+prox's files in `firmware/` (each mirrors MP2's):
+
+- `src/core_a53/`, `src/core_m7/`: the A53 and M7 applications (MP2: `src/core_a35/`, `src/core_m33/`)
+- `src/prox/`: board conf (MP2: `src/pro/`)
+- `src/prox-stubs/`: prox versions of MP1 headers, found first in the include paths (MP2: `src/mp2-stubs/`)
+- `cmake/imx8m.cmake`, `cmake/arch_imx8mna53.cmake`, `cmake/arch_imx8mnm7.cmake` (MP2: `cmake/mp2.cmake`,
+  `cmake/arch_mp25x*.cmake`)
+- `system/linker/memory_prox.ld`, `system/linker/imx8mn_ca53.ld`, `system/linker/imx8mn_cm7.ld`
+- `system/sbrk_ca53.cc`, `system/reent_ca53.cc`: the A53s' heap and per-process runtime state
+- `lib/mdrivlib/target/imx8mn` (both CPUs), `imx8mn_ca53`, `imx8mn_cm7`
+
+Shared with MP2 (generic AArch64): `system/lock_aarch64.cc`, `system/eh_frame_aarch64.cc`,
+`src/dynload/exidx_registry_aarch64.cc`; and with MP2's M33: `system/sbrk_coproc.cc`.

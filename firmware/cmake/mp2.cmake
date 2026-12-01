@@ -217,12 +217,12 @@ add_library(
   src/gui/pages/file_browser/file_browser_adaptor.cc
   src/fs/fatfs/fattime.cc
   src/dynload/dynloader.cc
-  src/mp2-stubs/dynload/exidx_registry.cc
+  src/dynload/exidx_registry_aarch64.cc
   system/mmu_ca35.cc
   system/sbrk_ca35.cc
-  system/lock_ca35.cc
+  system/lock_aarch64.cc
   system/reent_ca35.cc
-  system/eh_frame_ca35.cc
+  system/eh_frame_aarch64.cc
   system/time.cc
   ${MDRIVLIB}/target/stm32mp2_ca35/boot/startup_ca35.s
   ${MDRIVLIB}/target/stm32mp2_ca35/boot/aux_core_startup.s

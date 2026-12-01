@@ -55,7 +55,7 @@ SECTIONS
         _A7_SYMS_END = .;
     } > DDR
 
-    /* C++ exceptions: the unwind tables, registered by system/eh_frame_ca35.cc (no crtbegin.o).
+    /* C++ exceptions: the unwind tables, registered by system/eh_frame_aarch64.cc (no crtbegin.o).
        The zero word that crtend.o would provide terminates them. */
     .eh_frame : {
         . = ALIGN(8);

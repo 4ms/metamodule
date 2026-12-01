@@ -1,0 +1,119 @@
+// MetaModule prox Cortex-M7 firmware: MP2's M33 firmware (core_m33/main.cc) on the i.MX8MN's M7, as MP1's M4 runs
+// patch storage, controls, USB and MIDI.
+//
+// Loaded and started by the A53s (core_a53/copro.hh), which have already set up the inter-core hardware (SEMA4 and
+// the MU, see mdrivlib's target/imx8mn) and published the shared objects (shared_index.hh).
+//
+// So far:
+// - storage: MP1's PatchStorage answers the A53s' FileStorageProxy requests (storage_messages.hh). Volumes: the SD
+//   card, and the NOR flash (in RAM for now: prox-stubs/drivers/qspi_flash_driver.hh).
+// - console: as on MP1 and MP2, we write our console output to a buffer in shared memory. The A53s send it on to the
+//   main console (core_a53/console_drain.hh), since TF-A gives the M7 no access to it. Before that, and for faults,
+//   we use our own UART (console.hh).
+// Next: the controls (as MP2's PanelControls), USB, MIDI.
+
+#include "console.hh"
+#include "console/uart_log.hh"
+#include "core_intercom/shared_index.hh"
+#include "core_intercom/shared_memory.hh"
+#include "drivers/cache.hh"
+#include "drivers/stm32xx.h"
+#include "fs/fatfs/sd_host.hh"
+#include "storage_messages.hh"
+#include <cstdio>
+#include <cstring>
+
+using namespace MetaModule;
+
+// This core's view of MP1's shared-pointer table (see shared_index.hh). Here it's per-core, not shared: only the
+// pointers this core uses are set.
+MetaModule::SharedMemoryS::Ptrs MetaModule::SharedMemoryS::ptrs{};
+
+namespace
+{
+// Not used yet (see conf/ramdisk_conf.hh), but PatchStorage needs one
+RamDrive ramdrive;
+
+// No USB drive yet: a FatFileIO that's never mounted
+struct NoDiskOps : DiskOps {
+	DSTATUS initialize() override {
+		return STA_NOINIT;
+	}
+	DSTATUS status() override {
+		return STA_NOINIT;
+	}
+	DRESULT read(uint8_t *, uint32_t, uint32_t) override {
+		return RES_NOTRDY;
+	}
+	DRESULT write(const uint8_t *, uint32_t, uint32_t) override {
+		return RES_NOTRDY;
+	}
+	DRESULT ioctl(uint8_t, uint8_t *) override {
+		return RES_NOTRDY;
+	}
+};
+NoDiskOps no_usb_ops;
+} // namespace
+
+extern "C" uint32_t SystemCoreClock;
+
+int main() {
+	M7Console::init();
+
+	// Line-buffered, so lines from the cores don't interleave (see write.cc)
+	setvbuf(stdout, nullptr, _IOLBF, 256);
+
+	printf("M7: started at %u MHz\n", unsigned(SystemCoreClock / 1'000'000));
+
+	// The A53s publish the shared objects before starting us
+	auto &index = shared_index();
+	if (index.magic != SharedIndex::ValidMagic) {
+		printf("M7: shared memory index not valid! magic = %08lx\n", (unsigned long)index.magic);
+		while (true)
+			;
+	}
+	SharedMemoryS::ptrs.ramdrive = &ramdrive;
+	SharedMemoryS::ptrs.icc_message = index.storage_message.get();
+	SharedMemoryS::ptrs.dev_drive_msgs = index.dev_drive_msgs.get();
+	SharedMemoryS::ptrs.icc_device_settings_message = index.device_settings_message.get();
+	SharedMemoryS::ptrs.usb_connection_status = index.usb_connection_status.get();
+
+	//
+	// Console: our printf() goes into our console buffer, which the A53s send on to the main console (UART2, which
+	// we can't reach: see console.hh)
+	//
+	auto *console_buffers = index.console_buffers.get();
+	UartLog::use_buffer(&console_buffers[2]);
+
+	//
+	// Storage
+	//
+	// (Not on the stack, which is in the DTCM, where the SD card's DMA can't reach)
+	static SDCardHost sd;
+
+	// Give the SD card time to mount, so the first patch scan includes it
+	for (auto start = HAL_GetTick(); HAL_GetTick() - start < 500;) {
+		sd.process();
+	}
+	printf("M7: SD card %s\n", sd.is_mounted() ? "mounted" : "not mounted");
+
+	static FatFileIO usb_fileio{&no_usb_ops, Volume::USB};
+
+	auto start = HAL_GetTick();
+	static StorageMessages storage{usb_fileio, sd.get_fileio(), *SharedMemoryS::ptrs.icc_message};
+	// The first scan of the volumes can be slow, so do it before the A53s make requests
+	storage.process();
+	printf("M7: patch storage ready (%lu ms)\n", (unsigned long)(HAL_GetTick() - start));
+
+	bool sd_was_mounted = sd.is_mounted();
+
+	while (true) {
+		sd.process();
+		storage.process();
+
+		if (sd.is_mounted() != sd_was_mounted) {
+			sd_was_mounted = sd.is_mounted();
+			printf("M7: SD card %s\n", sd_was_mounted ? "mounted" : "unmounted");
+		}
+	}
+}

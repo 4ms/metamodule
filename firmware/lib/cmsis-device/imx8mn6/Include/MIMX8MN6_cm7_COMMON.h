@@ -906,11 +906,11 @@ typedef enum IRQn {
 /** Peripheral USB base address */
 #define USB_BASE                                 (0x32E40000u)
 /** Peripheral USB base pointer */
-#define USB                                      ((USB_Type *)USB_BASE)
+#define USB_OTG1                                 ((USB_Type *)USB_BASE) /* MetaModule: not USB, which clashes with Volume::USB */
 /** Array initializer of USB peripheral base addresses */
 #define USB_BASE_ADDRS                           { USB_BASE }
 /** Array initializer of USB peripheral base pointers */
-#define USB_BASE_PTRS                            { USB }
+#define USB_BASE_PTRS                            { USB_OTG1 }
 
 /* USBNC - Peripheral instance base addresses */
 /** Peripheral USBNC base address */
