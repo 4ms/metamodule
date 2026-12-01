@@ -14,7 +14,8 @@ uint32_t set_cpu_clock(uint32_t MHz, uint32_t vdd_arm_mV);
 
 // DDR self-refresh: U-Boot/TF-A leave it on, entered after ~2.5us without DDR traffic (DDRC PWRCTL.selfref_en,
 // PWRTMG.selfref_to_x32 = 64). Real-time audio leaves the DDR idle between blocks, and the exits add latency:
-// measured up to 5 points of load (19% -> 14%) on a 4-core patch. Returns the previous setting.
+// measured up to 5 points of load (19% -> 14%) live on a 4-core patch, and up to 2 points (13.2% -> 11.0%) in
+// the benchmark. Returns the previous setting.
 bool set_ddr_self_refresh(bool enable);
 
 // Starts core 1-3 at entry(context). Returns the PSCI result (0 = OK).

@@ -183,23 +183,70 @@ lands on its own channel after an overrun isn't checked yet (that needs the loop
 
 ## Live results (2026-11-30)
 
-Each patch played live on the codec for 10 s, `PLAYER_PATCHES="Karpeggiator;Oscillator Wash;Thunderbanshee;Wooden Groove"`.
-Load = time in the audio interrupt / block time (667 us), average and maximum over the 10 s. Every run: 1500
-blocks/s, no late blocks, no SAI FIFO errors.
+Each image runs the benchmark (10 s of audio per patch, as fast as it can) and then plays each patch live on the
+codec for 10 s. `PLAYER_PATCHES="MorphingDrone;Orcas_Heart_Octo_Djembe;Wonky bass;Wooden Groove"`, DDR self-refresh
+off (see below). Benchmark load = time / audio time; live load = time in the audio interrupt / block time
+(667 us), average (max).
 
-| Image | Karpeggiator | Oscillator Wash | Thunderbanshee | Wooden Groove |
+| Image | MorphingDrone | Orcas_Heart_Octo_Djembe | Wonky bass | Wooden Groove |
 |---|---|---|---|---|
-| 1 core | 60.0 / 63.4% | 26.5 / 27.5% | 31.8 / 35.9% | 33.5 / 36.6% |
-| 2 cores, SGI | 38.9 / 41.9% | 25.5 / 25.7% | 27.7 / 31.4% | 26.8 / 29.2% |
-| 3 cores, SGI | 27.8 / 30.9% | 21.5 / 22.4% | 29.5 / 33.0% | 21.1 / 23.6% |
-| 4 cores, SGI | 24.0 / 26.2% | 21.9 / 23.2% | 28.4 / 31.7% | 21.2 / 24.4% |
-| 2 cores, poll | 33.4 / 36.4% | 21.9 / 22.5% | 25.1 / 28.9% | 21.9 / 25.4% |
-| 3 cores, poll | 25.1 / 27.6% | 14.9 / 16.0% | 25.7 / 29.9% | 16.4 / 18.9% |
-| 4 cores, poll | 21.3 / 24.0% | 16.9 / 18.7% | 25.4 / 29.9% | 16.4 / 18.5% |
+| 1 core | 21.3 / 22.7 (24.4) | 28.6 / 30.2 (40.8) | 39.1 / 40.8 (42.2) | 29.6 / 30.9 (34.4) |
+| 2 cores, SGI | 18.8 / 19.6 (20.4) | 20.5 / 21.2 (29.2) | 23.4 / 24.5 (25.1) | 21.5 / 22.3 (25.0) |
+| 3 cores, SGI | 15.6 / 16.4 (17.2) | 17.2 / 18.2 (24.1) | 20.6 / 21.6 (22.7) | 17.3 / 18.2 (20.1) |
+| 4 cores, SGI | 14.1 / 14.9 (15.5) | 15.4 / 16.2 (23.3) | 18.1 / 18.9 (19.4) | 17.9 / 18.8 (20.1) |
+| 2 cores, poll | 14.6 / 15.6 (16.4) | 17.0 / 17.9 (25.2) | 20.9 / 22.3 (22.8) | 18.7 / 19.5 (22.1) |
+| 3 cores, poll | 11.7 / 12.5 (13.2) | 14.5 / 15.5 (20.9) | 16.4 / 17.2 (18.2) | 14.9 / 15.7 (17.1) |
+| 4 cores, poll | 11.0 / 11.8 (12.4) | 13.6 / 14.3 (21.4) | 15.1 / 15.9 (16.4) | 14.2 / 15.0 (16.0) |
 
-The audio test shows the callback can take at least 83% of a block (555 us) without errors.
+(benchmark % / live average % (live max %))
 
-One run of the 1-core image crashed while loading the third patch (an undefined-instruction exception in module
-code, `rack::dsp::TBiquadFilter::setParameters` from a module's `onSampleRateChange`), and the next run, of the
-2-core SGI image, hung after starting the first patch. Neither happened again in 10 more runs of those images.
-Not explained yet.
+- Live is 0.7-1.7 points above the benchmark: the callback's own work (6 inputs and 8 outputs per frame, sample
+  conversion, cache maintenance) and real input signals instead of silence.
+- No late blocks in any run. The 1-core image had 2 SAI FIFO errors in 10 s of Orcas_Heart_Octo_Djembe (at a
+  40.8% peak, far from the deadline): not explained yet.
+- The audio test shows the callback can take at least 83% of a block (555 us) without errors.
+
+**DDR self-refresh.** U-Boot/TF-A leave the DDR controller's self-refresh on (PWRCTL.selfref_en, entered after
+~2.5 us without traffic). In real time the DDR is idle for most of each block, and the self-refresh exits cost
+up to 5 points of load: MorphingDrone on 4 polling cores was 19.0% live with it on, 14.1% with it off; Wonky
+bass 21.7% -> 16.2%. The benchmark is affected less (MorphingDrone 13.2% -> 11.0%). The player turns it off
+(`Platform::set_ddr_self_refresh(false)`). The earlier benchmark tables (above) were run with it on.
+
+**Crash.** One run of the 1-core image crashed while loading a patch (an undefined instruction in valid
+module code), and the next run, of the 2-core SGI image, hung. Not seen again in many runs since. The images are
+copied to the TFTP folder by every build, so a build during a TFTP download could have loaded a mixed image,
+which would look like this.
+
+## All 11 patches (2026-11-30)
+
+Live load, average (max) % of a block, DDR self-refresh off. Every run: no late blocks, no SAI FIFO errors.
+
+| Patch | 1 core | 2 SGI | 3 SGI | 4 SGI | 2 poll | 3 poll | 4 poll |
+|---|---|---|---|---|---|---|---|
+| Befaco4msPlayground | 28.1 (28.8) | 21.0 (21.6) | 16.4 (16.8) | 17.4 (17.6) | 17.4 (18.2) | 14.3 (14.6) | 15.3 (15.6) |
+| Djembe4verb | 16.4 (18.0) | 15.6 (16.1) | 13.9 (14.5) | 13.0 (13.8) | 11.4 (11.9) | 10.6 (11.2) | 10.5 (10.8) |
+| DualEnvEnosc | 25.8 (26.2) | 21.3 (21.7) | 20.9 (21.1) | 21.5 (21.8) | 17.3 (17.6) | 17.7 (18.1) | 18.9 (19.4) |
+| EnOscPoly4 | 50.0 (50.8) | 31.7 (32.1) | 31.8 (32.1) | 22.0 (22.3) | 28.5 (29.1) | 28.9 (29.2) | 18.7 (19.1) |
+| Karpeggiator | 55.8 (59.0) | 31.7 (32.9) | 25.2 (26.1) | 20.8 (21.8) | 29.6 (31.1) | 21.8 (23.5) | 18.5 (19.3) |
+| MorphingDrone | 22.8 (24.4) | 18.9 (19.7) | 16.2 (16.9) | 14.9 (15.4) | 15.2 (15.9) | 12.4 (13.2) | 11.0 (11.8) |
+| Orcas_Heart_Octo_Djembe | 29.9 (41.2) | 21.8 (29.0) | 17.4 (24.3) | 16.7 (20.8) | 18.0 (22.9) | 15.3 (21.1) | 14.6 (19.6) |
+| Oscillator Wash | 24.4 (24.8) | 19.9 (20.3) | 15.8 (16.1) | 16.3 (16.6) | 16.2 (16.5) | 12.3 (12.6) | 12.8 (13.1) |
+| Thunderbanshee | 29.7 (34.0) | 24.9 (28.7) | 22.8 (26.3) | 21.5 (25.0) | 23.7 (27.5) | 19.0 (22.6) | 18.2 (21.5) |
+| Wonky bass | 41.0 (42.6) | 24.5 (25.2) | 21.5 (22.6) | 18.5 (19.2) | 21.6 (22.6) | 17.9 (18.9) | 16.1 (16.5) |
+| Wooden Groove | 30.4 (33.5) | 22.8 (25.0) | 18.3 (20.2) | 18.8 (20.1) | 19.5 (22.0) | 15.7 (17.5) | 16.4 (17.5) |
+
+Benchmark load (10 s of audio, as fast as it runs), same images:
+
+| Patch | 1 core | 2 SGI | 3 SGI | 4 SGI | 2 poll | 3 poll | 4 poll |
+|---|---|---|---|---|---|---|---|
+| Befaco4msPlayground | 26.8 | 19.7 | 15.2 | 15.7 | 16.0 | 13.1 | 13.8 |
+| Djembe4verb | 15.2 | 14.4 | 12.7 | 11.7 | 10.0 | 9.3 | 9.2 |
+| DualEnvEnosc | 24.7 | 20.2 | 19.9 | 20.4 | 16.3 | 16.6 | 17.8 |
+| EnOscPoly4 | 48.0 | 29.9 | 30.1 | 20.2 | 26.9 | 27.2 | 17.0 |
+| Karpeggiator | 53.9 | 30.8 | 24.4 | 19.9 | 28.4 | 21.1 | 17.8 |
+| MorphingDrone | 21.6 | 18.1 | 15.5 | 14.2 | 14.2 | 11.7 | 10.2 |
+| Orcas_Heart_Octo_Djembe | 28.1 | 20.7 | 16.6 | 15.7 | 16.8 | 14.3 | 13.4 |
+| Oscillator Wash | 23.1 | 19.1 | 15.0 | 15.4 | 15.3 | 11.6 | 12.1 |
+| Thunderbanshee | 28.4 | 24.1 | 22.0 | 20.7 | 22.8 | 18.3 | 17.4 |
+| Wonky bass | 39.5 | 23.3 | 20.6 | 17.7 | 20.5 | 17.2 | 15.2 |
+| Wooden Groove | 29.4 | 22.0 | 17.5 | 18.0 | 18.6 | 14.8 | 15.6 |

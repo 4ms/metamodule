@@ -443,8 +443,8 @@ int main() {
 	setvbuf(stdout, nullptr, _IONBF, 0);
 
 	auto mhz = Platform::set_cpu_clock(CpuMHz, VddArm_mV);
-	// DDR self-refresh off: it costs real-time audio up to 5 points of load (see platform.hh). The benchmark
-	// numbers are the same either way.
+	// DDR self-refresh off: with it on, live play measured up to 5 points of load more, and the benchmark up to 2
+	// (see platform.hh)
 	Platform::set_ddr_self_refresh(false);
 	printf("A53 clock: %u MHz. Patch player built for %u core%s%s\n",
 		   unsigned(mhz),
