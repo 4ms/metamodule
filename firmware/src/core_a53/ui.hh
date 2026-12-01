@@ -67,6 +67,12 @@ public:
 			settings = UserSettings{};
 		}
 
+#ifdef PROX_EVK
+		// TODO: remove once there's a screen (to turn it on with, in Prefs > USB). The developer drive (USB MSC, in
+		// device mode) is only served in developer mode.
+		settings.developer.enabled = true;
+#endif
+
 		patch_playloader.connect_user_settings(&settings);
 		patch_playloader.connect_notification_queue(&notify_queue);
 
