@@ -223,7 +223,7 @@ USBD_StatusTypeDef USBD_LL_PrepareReceive(USBD_HandleTypeDef *pdev, uint8_t ep_a
 	auto *hpcd = (PCD_HandleTypeDef *)pdev->pData;
 
 	// Endpoint 0 is still armed for the zero-length status packet (see HAL_PCD_EP_Receive): leave it be
-	if (hpcd->OUT_ep[epnum].busy)
+	if (epnum == 0 && size == 0 && hpcd->OUT_ep[0].busy)
 		return HAL_PCD_EP_Receive(hpcd, ep_addr, pbuf, size) == HAL_OK ? USBD_OK : USBD_BUSY;
 
 	if (size == 0 || is_dma_nc(pbuf)) {

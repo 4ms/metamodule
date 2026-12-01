@@ -38,7 +38,8 @@ class UsbManager {
 	UsbDeviceManager usb_device;
 
 	mdrivlib::I2CPeriph tcpc_i2c{usb_tcpc_i2c_conf};
-	TCPC tcpc{tcpc_i2c, UsbTcpcDevAddr};
+	// (VBUS counts if either the port controller or the PHY sees it)
+	TCPC tcpc{tcpc_i2c, UsbTcpcDevAddr, [] { return mdrivlib::UsbOtg1::vbus_valid(); }};
 	bool found_tcpc = false;
 
 	ConnectedState state = ConnectedState::None;
@@ -62,6 +63,7 @@ public:
 		mdrivlib::UsbOtg1::init_clocks();
 
 		found_tcpc = tcpc.init();
+		tcpc.set_debug(LOG_LEVEL >= 4); // (DEBUG: see M7_LOG_LEVEL)
 		if (found_tcpc)
 			printf("M7: USB-C port controller %04x:%04x\n", tcpc.get_vendor_id(), tcpc.get_product_id());
 		else
