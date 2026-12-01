@@ -56,7 +56,7 @@ target_sources(ThorVG PRIVATE
 
 # SVG loader: used to draw module faceplates from SVG files on platforms with a screen
 # dense enough to need it (see src/gui/elements/svg_faceplate.hh)
-if(METAMODULE_PLATFORM STREQUAL "mp2")
+if(METAMODULE_PLATFORM STREQUAL "mp2" OR METAMODULE_PLATFORM STREQUAL "imx8m")
   set(THORVG_SVG_SOURCES
      thorvg/src/loaders/svg/tvgSvgCssStyle.cpp
      thorvg/src/loaders/svg/tvgSvgLoader.cpp
