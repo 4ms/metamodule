@@ -102,6 +102,7 @@ function(create_plugin)
 	set_property(GLOBAL APPEND PROPERTY MM_PLUGIN_ASSET_SOURCE_DIRS "${PLUGIN_OPTIONS_SOURCE_ASSETS}")
 	set_property(GLOBAL APPEND PROPERTY MM_PLUGIN_ASSET_MANIFESTS "${PLUGIN_MANIFESTS_JOINED}")
 	set_property(GLOBAL APPEND PROPERTY MM_PLUGIN_ASSET_DEPENDS ${PLUGIN_MANIFESTS} ${PLUGIN_ASSET_FILES})
+	set_property(GLOBAL APPEND PROPERTY MM_PLUGIN_ASSET_TARGETS "${PLUGIN_OPTIONS_SOURCE_LIB}-assets")
 
     # The real SDK's create_plugin() defines a `plugin` target, and so we need to define
     # the same target here so that plugin CMakeLists can reference this target (e.g. to call
