@@ -34,7 +34,7 @@ set(RUN_SECONDS 10 CACHE STRING "Seconds of audio (at 48kHz) to process in each 
 set(LIVE_SECONDS 10 CACHE STRING "Live mode (with the codec board): seconds to play each patch")
 set(PLAYER_PATCHES
     "Djembe4verb;Braids-Quad;EnOscPoly4;Befaco4msPlayground"
-    CACHE STRING "Patches (patches/default/<name>.yml) to build in. The first four also run on cores 0-3 at once")
+    CACHE STRING "Patches (patches/default/<name>.yml) to build in, for when the SD card has none. The first four also run on cores 0-3 at once")
 
 # Same code paths as the headless simulator (e.g. CoreModules/4ms checks SIMULATOR)
 set(SIMULATOR 1)
@@ -133,6 +133,16 @@ set_source_files_properties(${MCUX}/sdma/fsl_sdma.c PROPERTIES COMPILE_OPTIONS -
 target_compile_definitions(platform PRIVATE IMX8MN CORE_CA53 CPU_MIMX8MN6DVTJZ_ca53 I2C_RETRY_TIMES=100000U)
 target_compile_options(platform PRIVATE -O2)
 
+# FatFS, on the SD card through the firmware's DiskOps (src/fs/fatfs): for the players (patches on the SD card)
+# and imx8mn-sdtest
+add_library(fatfs OBJECT
+  ${FWDIR}/src/fs/fatfs/diskio.cc
+  ${LIBDIR}/fatfs/source/ff.c
+  ${LIBDIR}/fatfs/source/ffunicode.c
+)
+target_include_directories(fatfs PRIVATE ${FWDIR}/src/fs/fatfs ${LIBDIR}/fatfs/source)
+target_compile_options(fatfs PRIVATE -O2)
+
 #
 # The patches, built into the image
 #
@@ -179,6 +189,7 @@ function(add_player num_cores mode)
 
   add_executable(${target}
     player.cc
+    sd_patches.cc
     ${CMAKE_CURRENT_BINARY_DIR}/patches.S
     ${FWDIR}/src/core_a35/async_thread_control.cc
     ${FWDIR}/src/hardware_support/filesystem_helpers.cc
@@ -188,10 +199,11 @@ function(add_player num_cores mode)
     ${FWDIR}/src/gui/pages/module_view/element_layout.cc
     ${MM_SHARED_CORE_SOURCES}
     $<TARGET_OBJECTS:platform>
+    $<TARGET_OBJECTS:fatfs>
   )
 
-  # engine_include/ first: its drivers/smp.hh and drivers/cycle_counter.hh are mdrivlib's, in place of the
-  # simulator's stubs. mdrivlib and the device headers come last, for what those include.
+  # engine_include/ first: its drivers/smp.hh, drivers/cycle_counter.hh and drivers/cache.hh are mdrivlib's, in
+  # place of the simulator's stubs. mdrivlib and the device headers come last, for what those include.
   target_include_directories(${target} PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/engine_include
     ${CMAKE_CURRENT_LIST_DIR}
@@ -207,6 +219,12 @@ function(add_player num_cores mode)
     ${MDRIVLIB}
     ${LIBDIR}/cmsis/Core_AArch64/Include
     ${LIBDIR}/cmsis-device/imx8mn6/Include
+    # The SD card (patches on it): FatFS, and mdrivlib's uSDHC driver
+    ${FWDIR}/src/fs/fatfs
+    ${LIBDIR}/fatfs/source
+    ${MCUX}/common
+    ${MCUX}/imx8mn6
+    ${MCUX}/usdhc
   )
 
   target_compile_definitions(${target} PRIVATE
@@ -270,9 +288,7 @@ option(SDTEST_WRITE "imx8mn-sdtest also writes (then deletes) a file, 1:/sdtest.
 
 add_executable(imx8mn-sdtest
   sdtest.cc
-  ${FWDIR}/src/fs/fatfs/diskio.cc
-  ${LIBDIR}/fatfs/source/ff.c
-  ${LIBDIR}/fatfs/source/ffunicode.c
+  $<TARGET_OBJECTS:fatfs>
   $<TARGET_OBJECTS:platform>
 )
 # engine_include/ for conf/sdcard_conf.hh (the EVK's slot); src/fs/fatfs for ffconf.h

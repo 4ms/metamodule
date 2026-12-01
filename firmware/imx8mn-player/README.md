@@ -4,7 +4,8 @@ Runs the headless simulator patch player bare-metal on the four A53s of the 8MNA
 
 What it does:
 1. Raises VDD_ARM to 1.00V and the A53 clock to 1.5 GHz (same as `imx8mn-bringup` does).
-2. Registers the built-in plugins, parses and loads the patches built into the image.
+2. Registers the built-in plugins, then parses and loads the patches: the ones on the SD card if it has any
+   (see "Patches on the SD card" below), otherwise the ones built into the image (`PLAYER_PATCHES`).
 3. Runs each patch, split across N cores the way the MetaModule firmware splits a patch (the engine's
    load balancer assigns modules to cores; every sample core 0 signals the other cores to play theirs,
    then they exchange cable values).
@@ -31,8 +32,8 @@ cmake -B build -DTFTP_DIR=/private/tftpboot
 cmake --build build
 ```
 
-Options: `-DPLAYER_PATCHES="A;B;C;D"` (names in `patches/default/`, without `.yml`), `-DRUN_SECONDS=n`,
-`-DLIVE_SECONDS=n`.
+Options: `-DPLAYER_PATCHES="A;B;C;D"` (names in `patches/default/`, without `.yml`: the patches built in, for
+when the SD card has none), `-DRUN_SECONDS=n`, `-DLIVE_SECONDS=n`.
 
 One-time U-boot setup for TFTP:
 ```
@@ -250,3 +251,58 @@ Benchmark load (10 s of audio, as fast as it runs), same images:
 | Thunderbanshee | 28.4 | 24.1 | 22.0 | 20.7 | 22.8 | 18.3 | 17.4 |
 | Wonky bass | 39.5 | 23.3 | 20.6 | 17.7 | 20.5 | 17.2 | 15.2 |
 | Wooden Groove | 29.4 | 22.0 | 17.5 | 18.0 | 18.6 | 14.8 | 15.6 |
+
+## Patches on the SD card (2026-11-30)
+
+The player mounts the SD card and finds the patches with the firmware's own code (`sd_patches.cc`): `FatFileIO`
+on `SDCardOps` (`src/fs/fatfs/`), then `PatchFileIO::add_directory`, as the MetaModule scans a volume. That means
+the `.yml` files that have a `patch_name` in their first 64 bytes, in the root of the card's FAT partition and
+in folders one level down. They play in the order found: the root's first, then each folder's, each sorted by
+patch name. With no card, no FAT partition, or no patches on it, the player plays the built-in ones instead.
+Either way, it uses all the patches it finds, and all of them stay loaded.
+
+The SD card driver does DMA, so its cache maintenance must be real: `engine_include/drivers/cache.hh` forwards
+to mdrivlib's, ahead of the simulator's no-op stub.
+
+To put patches on the card from U-Boot (the EVK's card: `mmc 1`, FAT partition 1), with them in the TFTP
+directory (quote names with spaces):
+```
+fatmkdir mmc 1:1 patches
+tftp 0x50000000 Djembe4verb.yml && fatwrite mmc 1:1 0x50000000 "patches/Djembe4verb.yml" ${filesize}
+```
+The card now has all 24 patches from `patches/default/` (everything but `settings.yml`) in `/patches`: 270 kB,
+mounted, found and read in 317 ms. All 24 load, and all play live on 1 core and on 4 polling cores with no late
+blocks and no SAI errors. The 11 also built in measure the same as from the image (to within 0.5 points).
+
+Live load, avg (max) %, and the benchmark's load:
+
+| Patch | 1 core | bench | 4 cores (poll) | bench |
+|---|---|---|---|---|
+| Befaco4msPlayground | 26.9 (27.6) | 26.1 | 14.9 (15.2) | 13.6 |
+| Braids-Quad | 6.7 (7.5) | 5.7 | 7.2 (7.6) | 6.1 |
+| Djembe4verb | 16.7 (18.2) | 15.4 | 10.3 (11.0) | 9.1 |
+| DualEnvEnosc | 25.7 (26.2) | 24.7 | 18.9 (19.3) | 17.8 |
+| EnOsc_8_step_seq | 29.7 (30.2) | 28.3 | 19.5 (19.8) | 18.1 |
+| EnOsc_step_seq | 51.2 (53.5) | 48.9 | 32.0 (33.8) | 30.6 |
+| EnOscPoly4 | 50.1 (50.9) | 48.0 | 18.8 (19.2) | 17.1 |
+| Ensemble Wash | 51.4 (52.5) | 50.3 | 22.9 (23.7) | 22.0 |
+| Karpeggiator | 54.7 (57.3) | 53.5 | 18.8 (19.7) | 18.0 |
+| KarplusStereo | 20.4 (22.3) | 19.2 | 11.0 (12.0) | 9.9 |
+| MIDI_Poly4 | 51.7 (52.4) | 50.1 | 18.5 (18.9) | 17.3 |
+| MorphingDrone | 22.8 (24.2) | 21.3 | 11.6 (12.1) | 10.6 |
+| Orcas_Heart_Octo_Djembe | 29.7 (39.9) | 28.7 | 13.8 (19.0) | 12.9 |
+| Oscillator Wash | 24.9 (25.2) | 24.0 | 12.3 (12.6) | 11.5 |
+| PlaygroundBefaco | 35.2 (36.7) | 34.0 | 15.7 (16.0) | 14.6 |
+| QuadDrum | 8.4 (8.6) | 5.0 | 8.6 (9.0) | 6.2 |
+| SlothDrone | 32.4 (40.0) | 30.8 | 19.4 (22.3) | 18.5 |
+| SpringsintoCaves | 19.0 (25.5) | 18.4 | 17.0 (19.9) | 16.1 |
+| Thunderbanshee | 29.2 (33.5) | 28.0 | 18.6 (22.2) | 17.6 |
+| UntwistedBraid | 7.4 (8.2) | 6.0 | 7.9 (8.3) | 6.4 |
+| WanderVoices | 21.5 (22.6) | 20.4 | 12.6 (13.1) | 11.6 |
+| West Coast FM Madness | 34.4 (42.9) | 32.5 | 19.4 (25.6) | 17.5 |
+| Wonky bass | 40.5 (41.9) | 39.7 | 16.2 (16.8) | 15.4 |
+| Wooden Groove | 31.1 (34.1) | 29.1 | 16.7 (17.7) | 15.7 |
+
+EnOsc_step_seq is the heaviest on 4 cores, at 32%: one module takes 29% of its time, and a module can't be
+split across cores. The small patches (Braids-Quad, QuadDrum, UntwistedBraid: 4-6 modules) cost about as much on
+4 cores as on 1: the cost of signalling the other cores every sample is about the same as the work.

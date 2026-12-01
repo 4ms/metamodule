@@ -1,7 +1,12 @@
 // Bare-metal headless patch player on the i.MX8MN's A53 cores (Phase 1 of the MetaModule Pro port).
 //
 // The same engine and modules as the headless simulator (simulator/src/headless), which was benchmarked
-// under Linux on the same EVK. The patches are built into the image (patches.S).
+// under Linux on the same EVK.
+//
+// The patches: from the SD card, if it has any (sd_patches.cc: found the way the MetaModule finds them, .yml
+// patch files in the root of the card's FAT partition and in folders one level down, e.g.
+// /patches/Djembe4verb.yml). With no card, or no patches on it, the ones built into the image (PLAYER_PATCHES,
+// patches.S).
 //
 // The engine is built for NumCores cores (PLAYER_CORES: one image per core count, see CMakeLists.txt).
 // With more than one, each patch is split across the cores the way the MetaModule firmware does it:
@@ -28,6 +33,7 @@
 #include "platform.hh"
 #include "platform_audio.hh"
 #include "plugin/Plugin.hpp"
+#include "sd_patches.hh"
 #include "util/fixed_vector.hh"
 #include <algorithm>
 #include <array>
@@ -247,7 +253,7 @@ void run_on_this_core(uint64_t index) {
 }
 
 void run_four_at_once() {
-	auto n = std::min<uint32_t>(num_embedded_patches, Platform::NumCores);
+	auto n = std::min<uint32_t>(players.size(), Platform::NumCores);
 	printf("\nPatches 0-%u on cores 0-%u at the same time (one core each):\n", unsigned(n - 1), unsigned(n - 1));
 	for (uint32_t core = 1; core < n; core++) {
 		auto err = Platform::start_core(core, run_on_this_core, core);
@@ -276,13 +282,23 @@ void run_four_at_once() {
 //
 // Loading
 //
-bool load(Player &p, const EmbeddedPatch &patch) {
+using SDPatches::PatchText;
+
+std::vector<PatchText> embedded_patch_texts() {
+	std::vector<PatchText> patches;
+	for (uint32_t i = 0; i < num_embedded_patches; i++) {
+		auto &patch = embedded_patches[i];
+		patches.push_back({patch.name, std::string{patch.start, patch.end}});
+	}
+	return patches;
+}
+
+bool load(Player &p, PatchText &patch) {
 	p.name = patch.name;
-	std::string yaml{patch.start, patch.end};
 
 	PatchData patchdata;
-	if (!yaml_raw_to_patch(yaml.data(), yaml.size(), patchdata)) {
-		printf("%s: couldn't parse the patch\n", patch.name);
+	if (!yaml_raw_to_patch(patch.yaml.data(), patch.yaml.size(), patchdata)) {
+		printf("  %-24s couldn't parse the patch\n", p.name.c_str());
 		return false;
 	}
 	// Patch files can have a load balance from MP1 (two cores): measure and balance here instead
@@ -292,11 +308,11 @@ bool load(Player &p, const EmbeddedPatch &patch) {
 	active_player = p.player.get();
 	auto result = p.player->load_patch(patchdata);
 	if (!result.success) {
-		printf("%s: couldn't load: %s\n", patch.name, result.error_string.c_str());
+		printf("  %-24s couldn't load: %s\n", p.name.c_str(), result.error_string.c_str());
 		return false;
 	}
 	p.audio = std::make_unique<AudioWrapper>(*p.player);
-	printf("  %-24s %3zu modules\n", patch.name, patchdata.module_slugs.size());
+	printf("  %-24s %3zu modules\n", p.name.c_str(), patchdata.module_slugs.size());
 	p.loaded = true;
 	return true;
 }
@@ -494,10 +510,17 @@ int main() {
 
 	MetaModule::start_module_threads();
 
-	printf("Loading %u patches:\n", unsigned(num_embedded_patches));
-	players.resize(num_embedded_patches);
-	for (uint32_t i = 0; i < num_embedded_patches; i++)
-		load(players[i], embedded_patches[i]);
+	auto patches = SDPatches::read();
+	if (patches.empty()) {
+		printf("Playing the patches built into the image\n");
+		patches = embedded_patch_texts();
+	}
+
+	printf("Loading %zu patches:\n", patches.size());
+	players.resize(patches.size());
+	for (uint32_t i = 0; i < patches.size(); i++)
+		load(players[i], patches[i]);
+	patches.clear();
 
 	// The benchmark (also with the codec board: so live and benchmark numbers are from the same patches and build)
 	printf("\nEach patch on %u core%s, %u s of audio:\n", NumCores, NumCores > 1 ? "s" : "", unsigned(RUN_SECONDS));
