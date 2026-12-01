@@ -33,6 +33,11 @@ on:
         required: true
         default: true
         type: boolean
+      lin_gcc_makefiles:
+        description: 'Build Headless Simulator with Unix Makefiles on Linux gcc'
+        required: true
+        default: true
+        type: boolean
   push:
     branches:
       - main
@@ -222,3 +227,28 @@ jobs:
           cd simulator
           cmake -G Ninja -B build-nomidi -DSIMULATOR_MIDI=OFF $EXT_PLUGIN_ARGS
           cmake --build build-nomidi
+
+  # The other jobs use Ninja, which has one global dependency graph. Makefile generators
+  # don't, so this catches missing target-level dependencies between directories.
+  build-lin-gcc-makefiles:
+    if: ${{ github.event_name == 'push' || inputs.lin_gcc_makefiles }}
+    name: linux-gcc-makefiles
+    strategy:
+      fail-fast: false
+    runs-on: 'ubuntu-24.04'
+    defaults:
+      run:
+        shell: 'bash {0}'
+    env:
+      CC: gcc
+      CXX: g++
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: 'recursive'
+      - name: 'Build'
+        run: |
+          cd simulator
+          cmake -G "Unix Makefiles" -B build-makefiles -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEADLESS=ON $EXT_PLUGIN_ARGS
+          cmake --build build-makefiles --parallel $(nproc)
