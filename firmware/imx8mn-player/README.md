@@ -3,7 +3,8 @@
 Runs the headless simulator patch player bare-metal on the four A53s of the 8MNANOLPD4-EVK.
 
 What it does:
-1. Raises VDD_ARM to 1.00V and the A53 clock to 1.5 GHz (same as `imx8mn-bringup` does).
+1. Raises VDD_ARM to 1.00V and the A53 clock to 1.5 GHz (same as `imx8mn-bringup` does), and starts the
+   Cortex-M7 with the firmware bundled in the image (see "Cortex-M7" below).
 2. Registers the built-in plugins, loads the plugins on the SD card and tests each of their modules (see
    "Plugins" below), then parses and loads the patches: the ones on the SD card if it has any (see "Patches on
    the SD card"), otherwise the ones built into the image (`PLAYER_PATCHES`).
@@ -383,3 +384,45 @@ The 24 patches on the card play as before with the plugins loaded.
   build should add them. They're harmless on the A35.
 - **Abort rescue:** `PluginFileLoader`'s rescue from a crash in `init()`.
 - **Unloading:** the player never unloads a plugin.
+
+## Cortex-M7 (2026-11-30)
+
+The player bundles firmware for the M7 and starts it at boot, as MP2's A35 does its M33 (`cmake/mp2.cmake`,
+`src/core_a35/copro.hh`):
+- **Build:** `core_m7/` is its own CMake project (the `arm-none-eabi` toolchain), built as an ExternalProject of
+  this one. It uses NXP's startup and `SystemInit()`, unmodified, vendored in `lib/cmsis-device/imx8mn6` with
+  the M7 device headers (see its `README-METAMODULE`). It runs from the TCMs (`core_m7/m7.ld`): code in the
+  128K ITCM from address 0, data in the 128K DTCM. Its image (`main_m7.bin`) is the ITCM's contents.
+- **Embed:** `m7_firmware.S` embeds the image in every player image.
+- **Load and start:** `m7.cc` does it with mdrivlib's `CoproController`
+  (`target/imx8mn_ca53/drivers/copro_control.hh`, same interface as stm32mp2's).
+  1. TF-A holds the M7 in reset.
+  2. The A53 copies the image to the ITCM (0x007E0000 to the A53s).
+  3. TF-A releases the M7.
+  4. The A53 waits for the boot breadcrumbs, as on MP2.
+
+**The M7's reset goes through TF-A.** The SRC (`M7RCR`) is secure-only, and a non-secure write is an SError.
+So the A53 uses TF-A's SiP service for the M7 (`0xC2000005`: 0 start, 1 started, 2 stop), as Linux's
+`imx_rproc` and U-Boot's `bootaux` do.
+
+**The A53s can't read the TCMs while the M7 runs.** They can read and write them while it's held in reset (the
+image reads back exactly). Once it runs, every A53 read of either TCM returns the same stale word. It happens
+even with the M7 asleep in `WFI`, so it isn't contention. The word is the image's `.fini_array` entry (0x469),
+perhaps the last one the M7 read; the cause is unknown. OpenOCD sees the same. So what the A53s and the M7 share is in DDR (`core_m7/m7_shared.hh`):
+- It's in the A53s' non-cacheable `.noncachable` section.
+- The M7 sees it at the same address, also uncached (its default memory map makes 0x40000000-0x5FFFFFFF Device
+  memory).
+- Before starting the M7, the A53 writes the block's address in a reserved word of its vector table (word 10).
+
+The breadcrumbs, a heartbeat and the M7's cycle count are in it.
+
+**Results.** The M7 reaches its reset handler and `main()` within 1 us of being released. It runs at 200 MHz:
+its cycle counter against the A53s' timer, which is its clock at reset (`ARM_M7_CLK_ROOT`, mux 1). With it
+running, all 25 patches on 4 cores (polling) measure the same as without it (within 0.5 points), with no late
+blocks or SAI errors.
+
+**Next:**
+- **M7 clock:** set it from the A53s or from the M7.
+- **Messaging:** the A53s and the M7 can use the MU (messaging unit) for interrupts.
+- **Console:** a console for the M7 (the EVK's UART4).
+- **Controls:** what MP2's M33 does: the controls, USB and the filesystems.

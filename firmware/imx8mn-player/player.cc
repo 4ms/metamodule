@@ -32,6 +32,7 @@
 #include "drivers/interrupt.hh"
 #include "drivers/smp.hh"
 #include "load_internal_plugins.hh"
+#include "m7.hh"
 #include "patch-serial/yaml_to_patch.hh"
 #include "patch_play/patch_player.hh"
 #include "platform.hh"
@@ -611,6 +612,8 @@ int main() {
 	);
 
 	mdrivlib::CycleCounter counter; // enables core 0's PMU cycle counter
+
+	M7::start();
 
 	if constexpr (NumCores > 1) {
 		// The aux cores must be running before a patch is loaded: loading assigns their modules

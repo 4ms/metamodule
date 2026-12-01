@@ -101,11 +101,28 @@ target_compile_options(CoreModules INTERFACE -Wno-double-promotion)
 target_link_libraries(CoreModules-4ms PUBLIC coreproc_plugin_export)
 
 #
+# The Cortex-M7 firmware (core_m7): a separate project (arm-none-eabi toolchain), embedded in the images, as MP2
+# embeds its M33 firmware (cmake/mp2.cmake). m7.cc loads and starts it.
+#
+include(ExternalProject)
+ExternalProject_Add(
+  core_m7
+  SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/core_m7
+  BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR}/core_m7
+  INSTALL_COMMAND ""
+  BUILD_ALWAYS ON
+  BUILD_BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/core_m7/main_m7.bin
+)
+set(M7_BIN ${CMAKE_CURRENT_BINARY_DIR}/core_m7/main_m7.bin)
+
+#
 # Hardware side: startup, MMU, GIC, cores, clocks, console and C runtime (mdrivlib + MCUX)
 #
 add_library(platform OBJECT
   platform.cc
   platform_audio.cc
+  m7.cc
+  m7_firmware.S
   system.cc
   ${FWDIR}/system/eh_frame_ca35.cc
   ${FWDIR}/imx8mn-bringup/mmu.cc
@@ -142,6 +159,9 @@ target_include_directories(platform PRIVATE
 set_source_files_properties(${MCUX}/sdma/fsl_sdma.c PROPERTIES COMPILE_OPTIONS -Wno-pointer-to-int-cast)
 target_compile_definitions(platform PRIVATE IMX8MN CORE_CA53 CPU_MIMX8MN6DVTJZ_ca53 I2C_RETRY_TIMES=100000U)
 target_compile_options(platform PRIVATE -O2)
+add_dependencies(platform core_m7)
+set_source_files_properties(m7_firmware.S PROPERTIES COMPILE_DEFINITIONS "M7_FIRMWARE_BIN=\"${M7_BIN}\""
+                                                     OBJECT_DEPENDS ${M7_BIN})
 
 # FatFS, on the SD card through the firmware's DiskOps (src/fs/fatfs): for the players (patches on the SD card)
 # and imx8mn-sdtest

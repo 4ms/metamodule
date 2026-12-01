@@ -9,3 +9,16 @@ the 8MN. The A53 header (MIMX8MN6_ca53.h) is from the legacy MCUXpresso SDK, as 
 
 Build with -DCPU_MIMX8MN6DVTJZ_ca53 (selects the A53 header in fsl_device_registers.h).
 Unmodified.
+
+Cortex-M7 files (the M7 firmware, imx8mn-player/core_m7):
+  Include/MIMX8MN6_cm7.h, MIMX8MN6_cm7_COMMON.h, MIMX8MN6_cm7_features.h, system_MIMX8MN6_cm7.h
+  Include/periph/PERI_*.h (the ones MIMX8MN6_cm7.h includes)
+  Source/system_MIMX8MN6_cm7.c, Source/gcc/startup_MIMX8MN6_cm7.S, Source/gcc/MIMX8MN6xxxJZ_ram.ld
+
+Source: nxp-mcuxpresso/mcux-devices-imx, i.MX8MN/MIMX8MN6 and i.MX8MN/periph
+Commit: 55088d0cc88e2dd0c71bb7208aaf8439915560f5
+License: BSD-3-Clause (see SPDX headers)
+
+Build with -DCPU_MIMX8MN6DVTJZ_cm7 (selects the M7 headers in periph/) and -DCPU_MIMX8MN6DVTJZ (selects them in
+fsl_device_registers.h above, which is the older SDK's, and which system_MIMX8MN6_cm7.c includes).
+Unmodified.
