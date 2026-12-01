@@ -14,8 +14,7 @@ namespace MetaModule
 // (screen/lvgl_driver.hh).
 //
 // LVGL renders the GUI at viewWidth x viewHeight (MP1's 320x240) into a partial draw buffer.
-// flush() scales each rendered area up by viewScale into the middle of the panel view (1280x720
-// landscape), and rotates it into the framebuffer, which is in hardware orientation (720x1280
+// flush() rotates it into the framebuffer, which is in hardware orientation (720x1280
 // portrait, ARGB8888). Then it cleans the framebuffer from the cache so the LTDC sees it.
 //
 // Input is an LVGL encoder fed from MetaParams (the rotary encoder and its button), as on MP1.
@@ -84,24 +83,20 @@ private:
 		const int32_t area_w = area->x2 - area->x1 + 1;
 
 		for (int32_t gx = area->x1; gx <= area->x2; gx++) {
-			for (uint32_t i = 0; i < Scale; i++) {
-				auto vx = OffsetX + gx * Scale + i;
-				HwPixel *hw_line = &fb_[vx * HwWidth];
-				const lv_color_t *src = &pixels[gx - area->x1];
+			auto vx = OffsetX + gx;
+			HwPixel *hw_line = &fb_[vx * HwWidth];
+			const lv_color_t *src = &pixels[gx - area->x1];
 
-				for (int32_t gy = area->y1; gy <= area->y2; gy++) {
-					auto color = lv_color_to32(*src);
-					auto vy = OffsetY + gy * Scale;
-					for (uint32_t j = 0; j < Scale; j++)
-						hw_line[HwWidth - 1 - (vy + j)] = color;
-					src += area_w;
-				}
+			for (int32_t gy = area->y1; gy <= area->y2; gy++) {
+				auto color = lv_color_to32(*src);
+				auto vy = OffsetY + gy;
+				hw_line[HwWidth - 1 - vy] = color;
+				src += area_w;
 			}
 		}
 
-		auto first_line = OffsetX + area->x1 * Scale;
-		mdrivlib::SystemCache::clean_dcache_by_range(&fb_[first_line * HwWidth],
-													 area_w * Scale * HwWidth * sizeof(HwPixel));
+		auto first_line = OffsetX + area->x1;
+		mdrivlib::SystemCache::clean_dcache_by_range(&fb_[first_line * HwWidth], area_w * HwWidth * sizeof(HwPixel));
 	}
 
 	static void read_input_cb(lv_indev_drv_t *drv, lv_indev_data_t *data) {
