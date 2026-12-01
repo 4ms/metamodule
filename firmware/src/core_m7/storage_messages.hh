@@ -8,6 +8,7 @@
 #include "patch_file/dir_list_serial.hh"
 #include "patch_file/patch_storage.hh"
 #include "pr_dbg.hh"
+#include <cstdio>
 
 namespace MetaModule
 {
@@ -33,6 +34,11 @@ struct StorageMessages {
 	void process() {
 		patch_storage.refresh_patch_list();
 
+		// Bring-up, while there's no screen: list the patches whenever a volume is (re)scanned. (has_media_changed()
+		// is the WiFi server's flag, and prox has no WiFi.)
+		if (DumpPatchLists && patch_storage.has_media_changed())
+			dump_patch_list(patch_storage.get_patch_list());
+
 		auto message = intercore_comm.get_new_message();
 		if (message.message_type == None)
 			return;
@@ -55,6 +61,41 @@ struct StorageMessages {
 	}
 
 private:
+	static constexpr bool DumpPatchLists = true; // TODO: remove once there's a screen
+
+	// Each patch as a path that the console's load command takes (core_a53/ui.hh: ":load usb:/dir/patch.yml")
+	static void dump_patch_list(const PatchDirList &list) {
+		printf("M7: patches (open one with the A53 console: ':load <path>'):\n");
+		for (auto vol : PatchDirList::vols) {
+			if (vol == Volume::RamDisk)
+				continue;
+			auto &root = list.volume_root(vol);
+			auto name = PatchDirList::get_vol_name(vol);
+			auto prefix = vol == Volume::USB ? "usb:" : vol == Volume::SDCard ? "sdc:" : "nor:";
+			if (!const_cast<PatchDirList &>(list).is_mounted(vol)) {
+				printf("  %.*s: not mounted\n", int(name.size()), name.data());
+				continue;
+			}
+			printf("  %.*s: %u patches\n", int(name.size()), name.data(), count_patches(root));
+			dump_dir(root, prefix);
+		}
+	}
+
+	static unsigned count_patches(const PatchDir &dir) {
+		unsigned n = dir.files.size();
+		for (auto &d : dir.dirs)
+			n += count_patches(d);
+		return n;
+	}
+
+	// (A dir's name is its full path: "" for the root, "/dir", "/dir/sub"...)
+	static void dump_dir(const PatchDir &dir, const char *prefix) {
+		for (auto &f : dir.files)
+			printf("    %s%s/%s  (\"%s\")\n", prefix, dir.name.c_str(), f.filename.c_str(), f.patchname.c_str());
+		for (auto &d : dir.dirs)
+			dump_dir(d, prefix);
+	}
+
 	mdrivlib::InterCoreComm<mdrivlib::ICCRoleType::Responder, IntercoreStorageMessage> intercore_comm;
 	FatFileIO &usb_fileio;
 	FatFileIO &sd_fileio;
