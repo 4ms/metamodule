@@ -9,8 +9,10 @@
 //   card, and the NOR flash (in RAM for now: prox-stubs/drivers/qspi_flash_driver.hh).
 // - console: as on MP1 and MP2, we write our console output to a buffer in shared memory. The A53s send it on to the
 //   main console (core_a53/console_drain.hh), since TF-A gives the M7 no access to it. Before that, and for faults,
-//   we use our own UART (console.hh).
-// Next: the controls (as MP2's PanelControls), USB, MIDI.
+//   we use our own UART (console.hh). When a computer opens the USB console, it gets them all instead.
+// - USB: as a device only (the EVK's USB-C port: see usb/usb_manager.hh), MIDI + console, as MP1 and MP2, on the
+//   USB OTG1 (usbd_conf.cc). Takes the USB settings from the GUI, and publishes the connection status for it.
+// Next: the controls (as MP2's PanelControls), USB host, MIDI to and from the patch.
 
 #include "console.hh"
 #include "console/uart_log.hh"
@@ -20,6 +22,8 @@
 #include "drivers/stm32xx.h"
 #include "fs/fatfs/sd_host.hh"
 #include "storage_messages.hh"
+#include "usb/device_settings_messages.hh"
+#include "usb/usb_manager.hh"
 #include <cstdio>
 #include <cstring>
 
@@ -83,7 +87,15 @@ int main() {
 	// we can't reach: see console.hh)
 	//
 	auto *console_buffers = index.console_buffers.get();
-	UartLog::use_buffer(&console_buffers[2]);
+	std::array<ConcurrentBuffer *, NumConsoleBuffers> console_buffer_ptrs{
+		&console_buffers[0], &console_buffers[1], &console_buffers[2]};
+	UartLog::use_buffer(console_buffer_ptrs[2]);
+
+	//
+	// USB
+	//
+	static UsbManager usb{console_buffer_ptrs, *SharedMemoryS::ptrs.dev_drive_msgs};
+	usb.start();
 
 	//
 	// Storage
@@ -105,11 +117,32 @@ int main() {
 	storage.process();
 	printf("M7: patch storage ready (%lu ms)\n", (unsigned long)(HAL_GetTick() - start));
 
+	// USB settings from the GUI, and the connection status for it (same as MP1's M4 and MP2's M33 main loops)
+	static DeviceSettingsMessages device_settings{SharedMemoryS::ptrs.icc_device_settings_message};
+	UsbConnection last_published_conn = UsbConnection::None;
+	uint32_t last_published_info_seq = usb.get_device_info_seq();
+	SharedMemoryS::ptrs.usb_connection_status->publish(usb.get_status());
+
 	bool sd_was_mounted = sd.is_mounted();
 
 	while (true) {
 		sd.process();
 		storage.process();
+
+		usb.process();
+		auto ds_result = device_settings.process();
+		if (ds_result.has_mode_change)
+			usb.set_device_mode(ds_result.mode);
+		if (ds_result.has_role_change)
+			usb.set_role_mode(ds_result.role);
+
+		auto conn = usb.get_connection_status();
+		auto info_seq = usb.get_device_info_seq();
+		if (conn != last_published_conn || info_seq != last_published_info_seq) {
+			last_published_conn = conn;
+			last_published_info_seq = info_seq;
+			SharedMemoryS::ptrs.usb_connection_status->publish(usb.get_status());
+		}
 
 		if (sd.is_mounted() != sd_was_mounted) {
 			sd_was_mounted = sd.is_mounted();

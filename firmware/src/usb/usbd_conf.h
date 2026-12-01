@@ -27,6 +27,11 @@ extern "C" {
 
 /* Includes ------------------------------------------------------------------*/
 #include "drivers/stm32xx.h"
+#if defined(IMX8MN)
+// prox: no ST HAL. The classes use the PCD handle (PCD_HandleTypeDef): it's mdrivlib's driver for the i.MX8MN's
+// controller
+#include "drivers/usb_pcd.h"
+#endif
 
 #define USB_USB_HS // used in usbd_core.c
 
