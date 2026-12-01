@@ -1,8 +1,8 @@
-# MetaModule prox firmware (pro on i.MX8M Nano)
+# MetaModule ProX firmware (Pro using the i.MX8M Nano)
 
 Firmware for the MetaModule Pro hardware (the p1 prototype's panel, jack board, controls and screen) with an NXP
 i.MX8M Nano: 4x Cortex-A53 (AArch64, non-secure EL1 under NXP's TF-A) + Cortex-M7. It mirrors the MP2 firmware
-(`docs/firmware-mp2.md`), and is meant to replace it: the A53s take the A35s' role, the M7 the M33's.
+(`docs/firmware-mp2.md`), and is meant to replace it if all goes well: the A53s take the A35s' role, the M7 the M33's.
 
 It's built from the same `firmware/` directory as MP1 and MP2, selected by the `METAMODULE_PLATFORM` CMake
 variable (`imx8m`: the `prox*` presets set it). The A53 binary is built by `firmware/cmake/imx8m.cmake`, and the
