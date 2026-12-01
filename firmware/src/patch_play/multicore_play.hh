@@ -72,22 +72,32 @@ public:
 
 	void refresh_patch_gui_elements() {
 		mdrivlib::SMPControl::write(SMPRegister::RefreshPatchElements, 1);
-		if constexpr (NumCores > 1) {
-			mdrivlib::SMPThread::split_with_command<SMPCommand::ReadPatchGuiElements>();
-		}
+		signal_gui_core();
 	}
 
 	void read_patch_gui_elements() {
 		mdrivlib::SMPControl::write(SMPRegister::RefreshPatchElements, 0);
-		if constexpr (NumCores > 1) {
-			mdrivlib::SMPThread::split_with_command<SMPCommand::ReadPatchGuiElements>();
-		}
+		signal_gui_core();
 	}
 
 	void join() {
 		if constexpr (NumCores > 1) {
 			mdrivlib::SMPThread::join();
 		}
+	}
+
+private:
+	// The GUI core reads the patch's GUI elements (text displays, MIDI feedback) for the GUI. On MP1 and MP2 that's
+	// core 1, the aux core. On prox (A53s) it's core 1, which isn't an audio core: the aux cores are 2 and 3
+	// (mdrivlib's MDRIVLIB_SMP_AUX_CORES, see core_a53/aux_core.cc).
+	void signal_gui_core() {
+#if defined(CORE_CA53)
+		mdrivlib::SMPThread::split_with_command<SMPCommand::ReadPatchGuiElements>(mdrivlib::SMPControl::Core1);
+#else
+		if constexpr (NumCores > 1) {
+			mdrivlib::SMPThread::split_with_command<SMPCommand::ReadPatchGuiElements>();
+		}
+#endif
 	}
 };
 

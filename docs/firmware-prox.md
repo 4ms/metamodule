@@ -50,12 +50,21 @@ interface) only has its startup line and fault reports.
 
 - **A53 core 0:** starts everything (CPU clock to 1.5 GHz, the M7), then plays the audio, as on MP1 and MP2:
   `src/audio/audio.cc` in the SDMA interrupt, on the codec (SAI5, `mdrivlib`'s i.MX8MN `SaiTdmPeriph` and
-  `CodecPCM3168`). Its main loop also sends core 1's and the M7's console output to the UART.
-- **A53 core 1:** the GUI (MP2's `Ui` and `LvglDisplay`, so MP1's pages), and its share of the patch (MP1's
-  `AuxPlayer`). Plugins load as on MP2. There's no display driver yet: the GUI renders into the framebuffer, and
-  nothing scans it out. It can be navigated from the console (arrows or a/d turn, Enter clicks, Backspace is Back),
-  and the framebuffer read with a debugger.
-- **A53 cores 2, 3:** not used yet.
+  `CodecPCM3168`). It plays its share of the patch, and signals cores 2 and 3 to play theirs. Its main loop also
+  sends core 1's and the M7's console output to the UART.
+- **A53 core 1:** the GUI (MP2's `Ui` and `LvglDisplay`, so MP1's pages). Unlike MP1 and MP2, it doesn't play
+  modules: once a block, the audio signals it (an SGI) only to read the patch's text displays and MIDI feedback
+  params for the GUI (`src/core_a53/gui_elements_reader.hh`). Plugins load as on MP2. There's no display driver yet:
+  the GUI renders into the framebuffer, and nothing scans it out. It can be navigated from the console (arrows or
+  a/d turn, Enter clicks, Backspace is Back), and the framebuffer read with a debugger.
+- **A53 cores 2, 3:** play their shares of the patch, and nothing else (`src/core_a53/audio_cores.cc`). They poll for
+  core 0's commands instead of taking SGIs (`MDRIVLIB_SMP_POLL`). The engine sees 3 cores; mdrivlib's
+  `MDRIVLIB_SMP_AUX_CORES` (0b1100) maps its aux cores 1 and 2 to cores 2 and 3 (`cmake/imx8m.cmake`).
+  The cores synchronize every sample, so the slowest sets the pace: a core taking interrupts (and running the GUI
+  in between) would slow them all. In imx8mn-player's measurements, 3 polling cores beat 4 with SGIs for most
+  patches. Sloth Drone plays at 19% load this way, 29% with MP2's layout (core 0, and core 1 by SGI with the GUI).
+  Later: switch to 4 cores (core 1 by SGI) when the load nears 100%, and try "static plus stealing" (a core that
+  finishes early takes modules from another's list).
 - **M7:** patch storage (MP1's `PatchStorage`, as MP2's M33 runs it: `src/core_m7/storage_messages.hh`) on the SD
   card (uSDHC2) and the NOR flash volume. There's no NOR flash driver yet, so that volume is in RAM
   (`src/prox-stubs/drivers/qspi_flash_driver.hh`): the default patches are there, and settings saved to it are lost

@@ -1,19 +1,20 @@
 // A53 core 1 (MP1's A7 core 2), as on MP1 (core_a7/aux_core_main.cc) and MP2 (core_a35/aux_core.cc): it runs
-// the GUI, and MP1's AuxPlayer (core_a7/aux_core_player.hh): when the audio stream on core 0 signals
-// it with an SGI, it plays its share of the patch's modules, and reads the text displays the GUI
-// watches.
+// the GUI, and once a block, when the audio stream on core 0 signals it with an SGI, reads the text displays the
+// GUI watches (gui_elements_reader.hh).
 //
-// The GUI is here rather than on core 0 because only core 0 does the parts of each audio frame that
-// aren't split between the cores, so core 1 has time left for the GUI even when core 0 is
-// overloaded.
+// Unlike MP1 and MP2, it doesn't play modules: cores 0, 2 and 3 do (audio_cores.hh). The audio cores synchronize
+// every sample, so the slowest sets the pace: a core that takes an interrupt for its share (and runs the GUI in
+// between) slows them all. Cores 2 and 3 do nothing else, and poll.
 
 #include "aux_core.hh"
 #include "console.hh"
 #include "console/uart_log.hh"
-#include "core_a7/aux_core_player.hh"
+#include "audio_cores.hh"
 #include "core_a7/dev_drive_service.hh"
 #include "core_a7/device_settings_proxy.hh"
 #include "drivers/secondary_core_control.hh"
+#include "drivers/system_reg.hh"
+#include "gui_elements_reader.hh"
 #include "dynload/plugin_manager.hh"
 #include "fs/asset_drive/asset_fs.hh"
 #include "fs/fatfs/ramdisk_ops.hh"
@@ -97,9 +98,10 @@ void run_aux_core(AuxCoreObjects const &objects) {
 	AssetFS asset_fs{0};
 	InternalPluginManager internal_plugin_manager{ramdisk, asset_fs};
 
-	// Registers the SGI handlers. They must be enabled from this core (the GIC banks SGIs per core).
-	// Must be before any patch is loaded or audio starts.
-	AuxPlayer aux_player{objects.patch_player, ui};
+	// Reads the patch's text displays etc. for the GUI when the audio asks (an SGI, enabled on this core). Must be
+	// before any patch is loaded or audio starts. (MP1 and MP2's core 1 also plays modules: on prox, cores 2 and 3
+	// do, see audio_cores.hh.)
+	GuiElementsReader gui_elements_reader{objects.patch_player, ui};
 
 	ui.preload_plugins(plugin_manager);
 
@@ -159,10 +161,13 @@ bool start_aux_core(AuxCoreObjects const &objects, void (*idle)()) {
 
 } // namespace MetaModule
 
-// Called by aux_core_startup on cores 1-3, after it enables its MMU, caches and GIC interface. Only core 1 is
-// started.
+// Called by aux_core_startup on cores 1-3, after it enables its MMU, caches and GIC interface. Core 1 runs the GUI,
+// cores 2 and 3 play audio (audio_cores.hh).
 extern "C" void aux_main(uint64_t) {
 	using namespace MetaModule;
+
+	if (mdrivlib::get_core_id() != 1)
+		run_audio_core();
 
 	// Core 0 sends it on to the UART (console_drain.hh)
 	if (A53Console::buffers_enabled())

@@ -3,6 +3,7 @@
 // card), and will run the controls and USB (core_m7).
 
 #include "audio/audio.hh"
+#include "audio_cores.hh"
 #include "aux_core.hh"
 #include "calibrate/calibration_data.hh"
 #include "console.hh"
@@ -15,6 +16,7 @@
 #include "patch_play/patch_player.hh"
 #include "patch_play/patch_playloader.hh"
 #include "static_buffers.hh"
+#include <algorithm>
 #include <cstdio>
 
 extern "C" uint32_t SystemCoreClock; // system_init.cc
@@ -64,7 +66,12 @@ int main() {
 							 patch_mod_queue};
 	audio.set_calibration(cal);
 
-	// Core 1 runs the GUI and plays part of the patch. This returns once it's ready for the audio.
+	// Cores 2 and 3 play their parts of the patch (core 0 plays the rest). Before core 1 starts the GUI, which loads
+	// patches.
+	if (!start_audio_cores(patch_player))
+		printf("A53 audio cores 2 and 3 are not running: patches won't play!\n");
+
+	// Core 1 runs the GUI. This returns once it's ready for the audio.
 	static AuxCoreObjects aux_objects{patch_player, patch_playloader, file_storage, open_patches_manager, patch_mod_queue};
 	if (!start_aux_core(aux_objects, [] { console_drain.process(); }))
 		printf("A53 core 1 is not running: no GUI!\n");
@@ -72,9 +79,36 @@ int main() {
 	StaticBuffers::sync_params.clear();
 	audio.start();
 
+	// While a patch plays: its name and the audio load (the smoothed load the GUI shows, MetaParams::audio_load),
+	// every few seconds
+	constexpr uint32_t LoadReportMs = 3000;
+	uint32_t last_report_tm = HAL_GetTick();
+	unsigned peak_load = 0;
+
 	// Same as MP1's main loop (core_a7/main.cc)
 	while (true) {
 		console_drain.process();
+
+		if (patch_playloader.is_playing()) {
+			peak_load = std::max<unsigned>(peak_load, StaticBuffers::param_blocks[0].metaparams.audio_load);
+			peak_load = std::max<unsigned>(peak_load, StaticBuffers::param_blocks[1].metaparams.audio_load);
+
+			if (HAL_GetTick() - last_report_tm >= LoadReportMs) {
+				last_report_tm = HAL_GetTick();
+				auto load = StaticBuffers::param_blocks[0].metaparams.audio_load;
+				// (Core 1 can change the patch meanwhile: the name might be stale)
+				auto *patch = open_patches_manager.get_playing_patch();
+				printf("Playing \"%s\": load %u%% (peak %u%%)\n",
+					   patch ? patch->patch_name.c_str() : "?",
+					   unsigned(load),
+					   peak_load);
+				peak_load = 0;
+			}
+		} else {
+			last_report_tm = HAL_GetTick();
+			peak_load = 0;
+		}
+
 		audio.handle_overruns();
 
 		if (audio.get_audio_errors() > 0) {

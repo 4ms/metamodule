@@ -3,8 +3,9 @@
 // and the C++ exception handling globals (the stack of caught exceptions, and the uncaught count). The toolchain's
 // versions are single, shared by everything.
 //
-// The processes are MP1's (reent_mm.hh): the GUI is core 1's main loop (Core1Main). prox doesn't run async threads
-// yet. Cores 2 and 3 count as core 1's main loop (they don't run yet).
+// The processes are MP1's (reent_mm.hh): the GUI is core 1's main loop (Core1Main), and its SGI handler reads the
+// patch's GUI elements (Core1ReadPatchElements). Cores 2 and 3 only play audio (core_a53/audio_cores.hh): they count
+// as Core1Audio. prox doesn't run async threads yet.
 
 #include "conf/codec_sai_conf.hh"
 #include "core_a7/smp_api.hh"
@@ -35,11 +36,11 @@ Processes get_current_proc() {
 	asm volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
 
 	// An interrupt stays active while one that preempted it runs, so check the higher priority ones first
-	if (mpidr & 0b11) {
-		using mdrivlib::SMPControl;
-		if (is_active(SMPControl::IRQn(SMPCommand::PlayModuleList)))
-			return Processes::Core1Audio;
-		if (is_active(SMPControl::IRQn(SMPCommand::ReadPatchGuiElements)))
+	auto core = mpidr & 0b11;
+	if (core >= 2)
+		return Processes::Core1Audio;
+	if (core == 1) {
+		if (is_active(mdrivlib::SMPControl::IRQn(SMPCommand::ReadPatchGuiElements)))
 			return Processes::Core1ReadPatchElements;
 		return Processes::Core1Main;
 

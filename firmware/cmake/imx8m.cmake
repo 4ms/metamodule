@@ -192,6 +192,7 @@ add_library(
   a53_core OBJECT
   src/core_a53/main.cc
   src/core_a53/aux_core.cc
+  src/core_a53/audio_cores.cc
   src/core_a53/system_init.cc
   src/core_a53/mmu.cc
   src/core_a53/m7_firmware.S
@@ -252,6 +253,9 @@ foreach(brand ${brands})
 endforeach()
 add_dependencies(a53_core core_m7)
 target_compile_definitions(a53_core PUBLIC CPPUTIL_STATIC_STRING_USE_STD_STRING SUPPRESS_HIL_MESSAGES=1)
+# Audio on cores 0, 2 and 3, with 2 and 3 polling for core 0's commands; core 1 runs the GUI (core_a53/aux_core.cc,
+# audio_cores.hh). mdrivlib's SMP (target/imx8mn_ca53/drivers/smp.hh) and the engine's core count come from these.
+target_compile_definitions(a53_core PUBLIC MDRIVLIB_SMP_NUM_CORES=3 MDRIVLIB_SMP_AUX_CORES=0b1100 MDRIVLIB_SMP_POLL)
 # Plugins are AArch64 ELF64 shared objects (src/dynload/elf_process/elf_types.hh): MP2's .mm2plugin files
 target_compile_definitions(a53_core PUBLIC METAMODULE_ELF64)
 set_source_files_properties(
