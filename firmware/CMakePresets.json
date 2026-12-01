@@ -110,7 +110,11 @@
         "METAMODULE_PLATFORM":  { "type": "STRING", "value": "imx8m" },
         "TOOLCHAIN_BASE_DIR":   { "type": "FILEPATH", "value": "" },
         "CMAKE_TOOLCHAIN_FILE": { "type": "STRING", "value": "cmake/aarch64-none-elf-gcc.cmake" },
-        "PROX_EVK":             { "type": "BOOL", "value": "OFF" }
+        "LOG_LEVEL":            { "type": "STRING", "value": "DEBUG" },
+        "M7_LOG_LEVEL":         { "type": "STRING", "value": "DEBUG" },
+        "SUPPRESS_HIL_MESSAGES":{ "type": "BOOL", "value": "ON" },
+        "PROX_EVK":             { "type": "BOOL", "value": "OFF" },
+        "TFTP_DIR":             { "type": "STRING", "value": "/private/tftpboot" }
       }
     },
     {
