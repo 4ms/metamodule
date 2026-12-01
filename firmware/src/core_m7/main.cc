@@ -12,7 +12,8 @@
 //   we use our own UART (console.hh). When a computer opens the USB console, it gets them all instead.
 // - USB: as a device only (the EVK's USB-C port: see usb/usb_manager.hh), MIDI + console, as MP1 and MP2, on the
 //   USB OTG1 (usbd_conf.cc). Takes the USB settings from the GUI, and publishes the connection status for it.
-// Next: the controls (as MP2's PanelControls), USB host, MIDI to and from the patch.
+// - controls: USB MIDI to and from the patch, and the USB status, into the param blocks (panel_controls.hh).
+// Next: the panel's controls (as MP2's PanelControls), USB host.
 
 #include "console.hh"
 #include "console/uart_log.hh"
@@ -21,6 +22,7 @@
 #include "drivers/cache.hh"
 #include "drivers/stm32xx.h"
 #include "fs/fatfs/sd_host.hh"
+#include "panel_controls.hh"
 #include "storage_messages.hh"
 #include "usb/device_settings_messages.hh"
 #include "usb/usb_manager.hh"
@@ -98,6 +100,13 @@ int main() {
 	usb.start();
 
 	//
+	// Controls: so far, USB MIDI to and from the patch
+	//
+	static PanelControls controls{*index.param_blocks.get()};
+	controls.start();
+	controls.start_midi(usb.get_midi_device());
+
+	//
 	// Storage
 	//
 	// (Not on the stack, which is in the DTCM, where the SD card's DMA can't reach)
@@ -137,6 +146,8 @@ int main() {
 			usb.set_role_mode(ds_result.role);
 
 		auto conn = usb.get_connection_status();
+		controls.set_usb_connection(conn);
+		controls.process();
 		auto info_seq = usb.get_device_info_seq();
 		if (conn != last_published_conn || info_seq != last_published_info_seq) {
 			last_published_conn = conn;

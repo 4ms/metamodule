@@ -49,6 +49,7 @@ add_executable(
   system_init.cc
   write.cc
   console.cc
+  panel_controls.cc
   ${MDRIVLIB}/target/imx8mn_cm7/boot/startup_cm7.cc
   ${MDRIVLIB}/target/imx8mn_cm7/drivers/interrupt_handler.cc
   ${MDRIVLIB}/target/imx8mn_cm7/drivers/hal_tick.cc

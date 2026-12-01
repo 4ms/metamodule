@@ -1,0 +1,158 @@
+#include "panel_controls.hh"
+#include "conf/hsem_conf.hh"
+#include "drivers/hsem.hh"
+#include <cstdio>
+
+namespace MetaModule
+{
+
+using namespace mdrivlib;
+
+namespace
+{
+// Same as MP1's Controls::clear_rx_message()
+void clear_rx_message(Params &params) {
+	params.raw_msg = MidiMessage{};
+	params.midi_port = 0;
+	params.midi_event.type = Midi::Event::Type::None;
+	params.midi_event.port = 0;
+}
+} // namespace
+
+PanelControls::PanelControls(DoubleBufParamBlock &param_blocks)
+	: param_blocks{param_blocks} {
+}
+
+void PanelControls::start() {
+	// Same as MP1's Controls::start(). The MU interrupt (the HSEM unlock events) is above the USB's, which feeds
+	// midi_usb_rx_buf.
+	HWSemaphore<ParamsBuf1Lock>::clear_ISR();
+	HWSemaphore<ParamsBuf1Lock>::disable_channel_ISR();
+	HWSemaphoreGlobalBase::register_channel_ISR<ParamsBuf1Lock>([this] { fill_param_block<0>(); });
+
+	HWSemaphore<ParamsBuf2Lock>::clear_ISR();
+	HWSemaphore<ParamsBuf2Lock>::disable_channel_ISR();
+	HWSemaphoreGlobalBase::register_channel_ISR<ParamsBuf2Lock>([this] { fill_param_block<1>(); });
+
+	HWSemaphore<ParamsBuf1Lock>::enable_channel_ISR();
+	HWSemaphore<ParamsBuf2Lock>::enable_channel_ISR();
+	HWSemaphoreGlobalBase::enable_all_handlers(1, 0);
+}
+
+void PanelControls::start_midi(UsbMidiDevice &midi_device) {
+	midi_device.set_rx_callback([this](std::span<uint8_t> rxbuffer) { route_usb_midi_rx(rxbuffer); });
+
+	// Last: fill_param_block() checks this
+	this->midi_device = &midi_device;
+}
+
+// The A53s just released this block's semaphore: they're done with it (the audio stream reads the other block now,
+// and this one next)
+template<size_t block_num>
+void PanelControls::fill_param_block() {
+	auto &block = param_blocks[block_num];
+
+	update_metaparams(block.metaparams);
+
+	for (auto &params : block.params)
+		process_midi_frame(params, block.metaparams);
+}
+
+void PanelControls::update_metaparams(MetaParams &metaparams) {
+	metaparams.usb_connection = usb_connection;
+
+	update_midi_connected(metaparams);
+	// TODO(p1): the DIN5 jacks (MP2: 1 << Midi::Event::DIN5)
+	metaparams.midi_ports_connected = midi_usb_connected ? (1 << Midi::Event::USB) : 0;
+}
+
+// Same as MP1's Controls::update_midi_connected()
+void PanelControls::update_midi_connected(MetaParams &metaparams) {
+	if (midi_device) {
+		midi_usb_connected_raw.update(midi_device->is_connected());
+
+		if (midi_usb_connected_raw.went_low())
+			midi_parser.start_all_notes_off_sequence();
+
+		if (midi_usb_connected_raw.went_high())
+			midi_usb_connected = true;
+	}
+
+	if (metaparams.midi_poly_chans > 0)
+		midi_parser.set_poly_num(metaparams.midi_poly_chans);
+
+	midi_parser.set_14bit_mode(metaparams.midi_14bit_mode);
+}
+
+// MP1's Controls::parse_midi(), for one frame (MP2's PanelControls::process_midi_frame(), without DIN5)
+void PanelControls::process_midi_frame(Params &params, MetaParams &metaparams) {
+	// The audio stream left this frame's outgoing message here, for the one port the module chose
+	if (MidiMessage out_msg = params.raw_msg; out_msg.raw() != MidiMessage{}.raw()) {
+		if (params.midi_port == Midi::Event::Port::USB && midi_usb_connected_raw.is_high()) {
+			std::array<uint8_t, 4> bytes;
+			out_msg.make_usb_msg(bytes);
+			if (midi_device->transmit(bytes))
+				midi_tx_count.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
+
+	if (auto msg = midi_usb_rx_buf.get(); msg.has_value()) {
+		params.raw_msg = msg.value();
+		params.midi_port = Midi::Event::Port::USB;
+		params.midi_event = midi_parser.parse(msg.value());
+		params.midi_event.port = Midi::Event::Port::USB;
+
+	} else if (auto noteoff = midi_parser.step_all_notes_off_sequence()) {
+		if (noteoff->type == Midi::Event::Type::None) {
+			midi_usb_connected = false;
+			metaparams.midi_ports_connected &= ~(1 << Midi::Event::USB);
+			clear_rx_message(params);
+		} else {
+			// The panic sequence is a USB-disconnect artifact, not something a jack sent
+			params.midi_event = *noteoff;
+			params.midi_event.port = Midi::Event::Port::USB;
+			params.raw_msg = {0x80, noteoff->note, 0};
+			params.midi_port = Midi::Event::Port::USB;
+		}
+
+	} else {
+		clear_rx_message(params);
+	}
+}
+
+// USB interrupt
+void PanelControls::route_usb_midi_rx(std::span<uint8_t> rxbuffer) {
+	while (rxbuffer.size() >= 4) {
+		// (USB-MIDI packets with code index 0 are padding)
+		if ((rxbuffer[0] & 0x0F) != 0) {
+			midi_usb_rx_buf.put(MidiMessage{rxbuffer[0], rxbuffer[1], rxbuffer[2], rxbuffer[3]});
+			midi_rx_count.fetch_add(1, std::memory_order_relaxed);
+		}
+		rxbuffer = rxbuffer.subspan(4);
+	}
+}
+
+// Bring-up: reports the USB MIDI connection and traffic on the console
+void PanelControls::process() {
+	if (midi_device && midi_device->is_connected() != printed_connected) {
+		printed_connected = midi_device->is_connected();
+		printf("M7: USB MIDI %s\n", printed_connected ? "connected" : "disconnected");
+	}
+
+	auto now = HAL_GetTick();
+	if (now - last_print_tm < 1000)
+		return;
+	last_print_tm = now;
+
+	auto rx = midi_rx_count.load(std::memory_order_relaxed);
+	auto tx = midi_tx_count.load(std::memory_order_relaxed);
+	if (rx != printed_rx_count || tx != printed_tx_count) {
+		printf("M7: USB MIDI: %lu messages in, %lu out\n",
+			   (unsigned long)(rx - printed_rx_count),
+			   (unsigned long)(tx - printed_tx_count));
+		printed_rx_count = rx;
+		printed_tx_count = tx;
+	}
+}
+
+} // namespace MetaModule
