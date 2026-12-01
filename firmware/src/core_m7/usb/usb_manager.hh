@@ -3,29 +3,51 @@
 #include "console/concurrent_buffer.hh"
 #include "console/pr_dbg.hh"
 #include "core_intercom/shared_memory.hh"
+#include "drivers/i2c.hh"
 #include "drivers/interrupt.hh"
 #include "drivers/interrupt_control.hh"
+#include "drivers/tcpci.hh"
 #include "drivers/usb_otg.hh"
 #include "usb/usb_connection.hh"
 #include "usb/usb_device_manager.hh"
+#include "usb/usb_host_manager.hh"
 #include "usb/usb_role_mode.hh"
+#include <cstdio>
 
 namespace MetaModule
 {
 
 // prox's version of MP1's UsbManager (src/usb/usb_manager.hh; found first in the M7's include path), with the same
-// API, for the EVK: device only, as long as VBUS is present.
+// API, for the EVK.
 //
 // MP1's UsbManager asks the FUSB302 (USB-C) whether to be the host or the device. The EVK's USB-C port has a PTN5110
-// (TCPC) instead, which we leave in its power-on state: a sink (Rd). So a computer sees a device, and supplies VBUS,
-// which the i.MX's PHY sees. When it does, we start the device (MIDI + console, as MP1 and MP2), and stop it when
-// VBUS goes.
+// (a TCPCI port controller: drivers/tcpci.hh) instead, which does the same here: with a device attached (it presents
+// Rd), we source VBUS and run the host (MP1's UsbHostManager: MIDI devices and USB drives, on the controller's EHCI
+// side, core_m7/usb/usb_host_manager.hh). With a computer attached (Rp, and it supplies VBUS), we run the device (MIDI
+// + console, as MP1 and MP2). The GUI's USB role setting picks dual role (toggling), host only, or device only.
 //
-// TODO: on the p1 board, MP1's UsbManager (the FUSB302), and the host (the controller's EHCI side).
+// If the port controller doesn't answer, we're a device whenever VBUS is present (as the PHY sees it).
+//
+// Not MP1's: the data-role fallback for self-powered devices that act as a power source, USB Power Delivery.
+// TODO(p1): MP1's UsbManager (the FUSB302).
 class UsbManager {
+	using TCPC = mdrivlib::TypeCPortController;
+	using ConnectedState = TCPC::ConnectedState;
+
+	UsbHostManager usb_host;
 	UsbDeviceManager usb_device;
 
-	bool running = false;
+	mdrivlib::I2CPeriph tcpc_i2c{usb_tcpc_i2c_conf};
+	TCPC tcpc{tcpc_i2c, UsbTcpcDevAddr};
+	bool found_tcpc = false;
+
+	ConnectedState state = ConnectedState::None;
+	UsbRoleMode role_mode = UsbRoleMode::Auto;
+
+	static constexpr uint32_t PollMs = 5;
+	uint32_t last_poll_tm = 0;
+
+	// Without the port controller: VBUS, debounced
 	bool vbus = false;
 	uint32_t vbus_change_tm = 0;
 	static constexpr uint32_t VbusDebounceMs = 100;
@@ -39,39 +61,37 @@ public:
 		// The controller's (and PHY's) registers can't be read until its clocks are on
 		mdrivlib::UsbOtg1::init_clocks();
 
+		found_tcpc = tcpc.init();
+		if (found_tcpc)
+			printf("M7: USB-C port controller %04x:%04x\n", tcpc.get_vendor_id(), tcpc.get_product_id());
+		else
+			printf("M7: USB-C port controller not found: device only, while VBUS is present\n");
+
+		usb_host.init();
+
 		mdrivlib::InterruptControl::disable_irq(UsbIRQn);
 		mdrivlib::InterruptControl::set_irq_priority(UsbIRQn, 3, 0);
-		mdrivlib::InterruptManager::register_isr(UsbIRQn, [] { HAL_PCD_IRQHandler(&hpcd); });
+		mdrivlib::InterruptManager::register_isr(UsbIRQn, [this] {
+			if (state == ConnectedState::AsDevice)
+				HAL_PCD_IRQHandler(&hpcd);
+			else if (state == ConnectedState::AsHost)
+				HAL_HCD_IRQHandler(&UsbHostManager::hhcd);
+			else
+				mdrivlib::InterruptControl::disable_irq(UsbIRQn);
+		});
 
-		pr_info("M7: USB: waiting for VBUS (device only)\n");
+		start_polling_for_role();
 	}
 
 	void process() {
-		auto now = HAL_GetTick();
-
-		bool vbus_now = mdrivlib::UsbOtg1::vbus_valid();
-		if (vbus_now != vbus) {
-			vbus = vbus_now;
-			vbus_change_tm = now;
+		if (auto now = HAL_GetTick(); now - last_poll_tm >= PollMs) {
+			last_poll_tm = now;
+			set_state(found_tcpc ? poll_tcpc() : poll_vbus());
 		}
 
-		if (now - vbus_change_tm >= VbusDebounceMs) {
-			if (vbus && !running) {
-				pr_info("M7: USB: VBUS present, starting device\n");
-				usb_device.start();
-				mdrivlib::InterruptControl::enable_irq(UsbIRQn);
-				running = true;
-
-			} else if (!vbus && running) {
-				pr_info("M7: USB: VBUS gone, stopping device\n");
-				// Must disable IRQ first, before doing stop()
-				mdrivlib::InterruptControl::disable_irq(UsbIRQn);
-				usb_device.stop();
-				running = false;
-			}
-		}
-
-		if (running)
+		if (state == ConnectedState::AsHost)
+			usb_host.process();
+		else if (state == ConnectedState::AsDevice)
 			usb_device.process();
 	}
 
@@ -79,54 +99,150 @@ public:
 		if (mode == UsbDeviceMode::Video)
 			UsbVideoDevice::set_framebuffer(SharedMemoryS::ptrs.uvc_framebuffer);
 
-		if (running)
+		if (state == ConnectedState::AsDevice)
 			usb_device.set_mode(mode);
 		else
 			usb_device.set_mode_pending(mode);
 	}
 
-	// Only the device role, for now
-	void set_role_mode(UsbRoleMode) {
+	// The USB-C role policy from the GUI. Auto = dual role (toggle); ForceHost = source only; ForceDevice = sink
+	// only. If we're connected, it applies from the next disconnect.
+	void set_role_mode(UsbRoleMode mode) {
+		if (mode == role_mode)
+			return;
+		role_mode = mode;
+		if (state == ConnectedState::None)
+			start_polling_for_role();
+	}
+
+	MidiHost &get_midi_host() {
+		return usb_host.get_midi_host();
 	}
 
 	UsbMidiDevice &get_midi_device() {
 		return usb_device.midi;
 	}
 
+	FatFileIO &get_msc_fileio() {
+		return usb_host.get_msc_fileio();
+	}
+
 	bool is_drive_detected() {
-		return false;
+		return state == ConnectedState::AsHost && usb_host.is_msc_connected();
 	}
 
 	bool is_drive_mounted() {
-		return false;
+		return state == ConnectedState::AsHost && usb_host.is_msc_mounted();
 	}
 
 	UsbConnection get_connection_status() {
-		if (!running)
-			return UsbConnection::None;
-
-		if (usb_device.is_configured()) {
-			switch (usb_device.mode) {
-				case UsbDeviceMode::MidiConsole:
-					// The SDK's UsbConnectionType has no composite entry, and MIDI
-					// is the user-facing half of this mode
-					return UsbConnection::DeviceMidiHost;
-				case UsbDeviceMode::Video:
-					return UsbConnection::DeviceVideoHost;
-			}
+		if (state == ConnectedState::AsHost) {
+			if (usb_host.is_msc_connected())
+				return UsbConnection::HostUsbDrive;
+			if (usb_host.is_midi_connected())
+				return UsbConnection::HostMidiDevice;
+			return UsbConnection::HostSearching;
 		}
-		return UsbConnection::DeviceWaiting;
+
+		if (state == ConnectedState::AsDevice) {
+			if (usb_device.is_configured()) {
+				switch (usb_device.mode) {
+					case UsbDeviceMode::MidiConsole:
+						// The SDK's UsbConnectionType has no composite entry, and MIDI
+						// is the user-facing half of this mode
+						return UsbConnection::DeviceMidiHost;
+					case UsbDeviceMode::Video:
+						return UsbConnection::DeviceVideoHost;
+				}
+			}
+			return UsbConnection::DeviceWaiting;
+		}
+
+		return UsbConnection::None;
 	}
 
 	UsbDeviceState get_status() {
-		UsbDeviceState state_out{};
+		UsbDeviceState state_out = state == ConnectedState::AsHost ? usb_host.get_connected_device() : UsbDeviceState{};
 		state_out.status.connection = get_connection_status();
 		return state_out;
 	}
 
-	// No host yet: nothing attached to us
+	// Changes whenever the attached device's details are (re)captured or cleared
 	uint32_t get_device_info_seq() {
-		return 0;
+		return usb_host.get_device_info_seq();
+	}
+
+private:
+	ConnectedState poll_tcpc() {
+		tcpc.process();
+		return tcpc.get_state();
+	}
+
+	ConnectedState poll_vbus() {
+		auto now = HAL_GetTick();
+		bool vbus_now = mdrivlib::UsbOtg1::vbus_valid();
+		if (vbus_now != vbus) {
+			vbus = vbus_now;
+			vbus_change_tm = now;
+		}
+		if (now - vbus_change_tm < VbusDebounceMs)
+			return state;
+		return vbus ? ConnectedState::AsDevice : ConnectedState::None;
+	}
+
+	// Same as MP1's UsbManager::handle_fusb_int()
+	void set_state(ConnectedState newstate) {
+		if (newstate == state)
+			return;
+
+		// Must disable IRQ first, before stopping
+		mdrivlib::InterruptControl::disable_irq(UsbIRQn);
+
+		if (state == ConnectedState::AsHost) {
+			printf("M7: USB: stopping host\n");
+			usb_host.stop();
+		} else if (state == ConnectedState::AsDevice) {
+			printf("M7: USB: stopping device\n");
+			usb_device.stop();
+		}
+
+		state = newstate;
+
+		if (state == ConnectedState::AsHost) {
+			// (The port controller is sourcing VBUS)
+			printf("M7: USB: a device is attached, starting host\n");
+			usb_host.start(false);
+			mdrivlib::InterruptControl::enable_irq(UsbIRQn);
+
+		} else if (state == ConnectedState::AsDevice) {
+			printf("M7: USB: a host is attached, starting device\n");
+			usb_device.start();
+			mdrivlib::InterruptControl::enable_irq(UsbIRQn);
+
+		} else {
+			if (found_tcpc)
+				start_polling_for_role();
+		}
+	}
+
+	void start_polling_for_role() {
+		if (!found_tcpc)
+			return;
+
+		switch (role_mode) {
+			case UsbRoleMode::ForceHost:
+				printf("M7: USB: host only (source)\n");
+				tcpc.start(TCPC::Policy::SourceOnly);
+				break;
+			case UsbRoleMode::ForceDevice:
+				printf("M7: USB: device only (sink)\n");
+				tcpc.start(TCPC::Policy::SinkOnly);
+				break;
+			case UsbRoleMode::Auto:
+			default:
+				tcpc.start(TCPC::Policy::DualRole);
+				break;
+		}
 	}
 };
 } // namespace MetaModule

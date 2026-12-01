@@ -33,7 +33,7 @@ endif()
 set(MDRIVLIB ${FWDIR}/lib/mdrivlib)
 set(MCUX ${FWDIR}/lib/mcux-drivers)
 set(USBDEV_LIBDIR ${FWDIR}/lib/stm32-usb-device-lib)
-set(USBHOST_LIBDIR ${FWDIR}/lib/stm32-usb-host-lib) # headers only, so far (usb_midi_device.hh uses MIDI host types)
+set(USBHOST_LIBDIR ${FWDIR}/lib/stm32-usb-host-lib)
 set(DEVICE ${FWDIR}/lib/cmsis-device/imx8mn6)
 
 include(${FWDIR}/cmake/log_levels.cmake)
@@ -91,6 +91,19 @@ add_executable(
   ${USBDEV_LIBDIR}/Class/MSC/Src/usbd_msc_scsi.c
   ${USBDEV_LIBDIR}/Class/CDC/Src/usbd_cdc.c
   ${USBDEV_LIBDIR}/Class/VIDEO/Src/usbd_video.c
+  # USB host: MP1's class drivers on ST's USB host library, on our usbh_conf.cc (EHCI)
+  usbh_conf.cc
+  ${MDRIVLIB}/target/imx8mn/drivers/usb_hcd.cc
+  ${FWDIR}/src/usb/usbh_midi.cc
+  ${FWDIR}/src/usb/usbh_midi_jacks.cc
+  ${FWDIR}/src/usb/midi_jack_parse.cc
+  ${USBHOST_LIBDIR}/Class/MSC/Src/usbh_msc.c
+  ${USBHOST_LIBDIR}/Class/MSC/Src/usbh_msc_bot.c
+  ${USBHOST_LIBDIR}/Class/MSC/Src/usbh_msc_scsi.c
+  ${USBHOST_LIBDIR}/Core/Src/usbh_core.c
+  ${USBHOST_LIBDIR}/Core/Src/usbh_ctlreq.c
+  ${USBHOST_LIBDIR}/Core/Src/usbh_ioreq.c
+  ${USBHOST_LIBDIR}/Core/Src/usbh_pipes.c
 )
 
 target_include_directories(
@@ -110,6 +123,7 @@ target_include_directories(
           ${FWDIR}/src/usb
           ${FWDIR}/src/usb/device_composite
           ${USBHOST_LIBDIR}/Core/Inc
+          ${USBHOST_LIBDIR}/Class/MSC/Inc
           ${USBDEV_LIBDIR}/Core/Inc
           ${USBDEV_LIBDIR}/Class/MSC/Inc
           ${USBDEV_LIBDIR}/Class/CDC/Inc

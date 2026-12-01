@@ -69,14 +69,21 @@ interface) only has its startup line and fault reports.
   card (uSDHC2) and the NOR flash volume. There's no NOR flash driver yet, so that volume is in RAM
   (`src/prox-stubs/drivers/qspi_flash_driver.hh`): the default patches are there, and settings saved to it are lost
   at reset.
-- **M7, USB:** a device (USB MIDI + console, as on MP1 and MP2) on the USB OTG1 port (the EVK's USB-C port, not the
-  power one), once a computer supplies VBUS (`src/core_m7/usb/usb_manager.hh`). It runs MP1's USB classes and
-  device manager, on the ST USB Device Library, as MP2's M33 does. The low level is mdrivlib's driver for the
-  i.MX8MN's controller (a ChipIdea core), which has the API of ST's HAL PCD (`target/imx8mn/drivers/usb_pcd.h`), so
-  `src/core_m7/usbd_conf.cc` is MP2's with a few changes. While a computer has the USB console open, it gets the
-  console instead of the UART (the A53s and the M7 share that flag: `console/console_routing.hh`).
-- **Not yet:** the controls, USB host and the USB-C controller (the p1's FUSB302), MIDI to and from the patch, jack
-  sense, the display, NOR flash, WiFi, async module threads, libc file access to the SD card from modules.
+- **M7, USB:** as on MP1 and MP2, on the USB OTG1 port (the EVK's USB-C data port, not the power one). The EVK's
+  USB-C port controller, a PTN5110 (`lib/mdrivlib/drivers/tcpci.hh`), decides the role, as the p1's FUSB302 does on
+  MP1 and MP2 (`src/core_m7/usb/usb_manager.hh`). The GUI's USB role setting picks dual role, host only or device only.
+  - As a device (a computer is attached): USB MIDI + console. MP1's USB classes and device manager, on the ST USB
+    Device Library, as MP2's M33. The low level is mdrivlib's driver for the i.MX8MN's controller (a ChipIdea core),
+    which has the API of ST's HAL PCD (`target/imx8mn/drivers/usb_pcd.h`), so `src/core_m7/usbd_conf.cc` is MP2's with
+    a few changes. While a computer has the USB console open, it gets the console instead of the UART (the A53s and
+    the M7 share that flag: `console/console_routing.hh`).
+  - As a host (a device is attached, and we source VBUS): a USB MIDI device or a USB drive, one at a time (no hubs),
+    as MP1: MP1's `UsbHostManager` (`src/core_m7/usb/usb_host_manager.hh`, without the 5V pin) and class drivers, on
+    the ST USB Host Library. The low level is mdrivlib's EHCI driver, which has the API of ST's HAL HCD
+    (`target/imx8mn/drivers/usb_hcd.h`), so `src/core_m7/usbh_conf.cc` is MP1's. The USB drive is a patch volume.
+  - USB MIDI goes to and from the patch (`src/core_m7/panel_controls.hh`: MP2's PanelControls, MIDI only so far).
+- **Not yet:** the panel's controls, the p1's USB-C controller (FUSB302), USB hubs, DIN5 MIDI, jack sense, the
+  display, NOR flash, WiFi, async module threads, libc file access to the SD card from modules.
 
 ## Inter-core
 

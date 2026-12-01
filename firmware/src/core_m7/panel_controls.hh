@@ -2,6 +2,7 @@
 #include "core_m4/midi_controls.hh"
 #include "midi/midi_message.hh"
 #include "param_block.hh"
+#include "usb/midi_host.hh"
 #include "usb/usb_connection.hh"
 #include "usb/usb_midi_device.hh"
 #include "util/edge_detector.hh"
@@ -33,8 +34,8 @@ public:
 		usb_connection = conn;
 	}
 
-	// Routes USB MIDI between the patch and the USB MIDI device. (No USB host yet.)
-	void start_midi(UsbMidiDevice &midi_device);
+	// Routes USB MIDI between the patch and the USB MIDI host or device (whichever is connected)
+	void start_midi(MidiHost &midi_host, UsbMidiDevice &midi_device);
 
 	// Main loop
 	void process();
@@ -51,8 +52,10 @@ private:
 	DoubleBufParamBlock &param_blocks;
 	std::atomic<UsbConnection> usb_connection = UsbConnection::None;
 
+	MidiHost *midi_host = nullptr;
 	UsbMidiDevice *midi_device = nullptr;
-	// USB interrupt -> fill_param_block() (HSEM interrupt)
+	// USB interrupt (device) or main loop (host: only one is connected at a time) -> fill_param_block() (HSEM
+	// interrupt)
 	LockFreeFifoSpsc<MidiMessage, 256> midi_usb_rx_buf;
 	Midi::MessageParser midi_parser;
 	EdgeStateDetector midi_usb_connected_raw;
@@ -64,7 +67,8 @@ private:
 	uint32_t printed_rx_count = 0;
 	uint32_t printed_tx_count = 0;
 	uint32_t last_print_tm = 0;
-	bool printed_connected = false;
+	bool printed_device_connected = false;
+	bool printed_host_connected = false;
 };
 
 } // namespace MetaModule

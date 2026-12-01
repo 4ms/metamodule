@@ -25,6 +25,10 @@ extern "C" {
 #endif
 
 #include "drivers/stm32xx.h"
+#if defined(IMX8MN)
+// prox: no ST HAL. The host handle (HCD_HandleTypeDef) is mdrivlib's EHCI driver's
+#include "drivers/usb_hcd.h"
+#endif
 // #include <stdio.h>
 // #include <stdlib.h>
 #include <string.h> //for memset/memcpy

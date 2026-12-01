@@ -10,10 +10,12 @@
 // - console: as on MP1 and MP2, we write our console output to a buffer in shared memory. The A53s send it on to the
 //   main console (core_a53/console_drain.hh), since TF-A gives the M7 no access to it. Before that, and for faults,
 //   we use our own UART (console.hh). When a computer opens the USB console, it gets them all instead.
-// - USB: as a device only (the EVK's USB-C port: see usb/usb_manager.hh), MIDI + console, as MP1 and MP2, on the
-//   USB OTG1 (usbd_conf.cc). Takes the USB settings from the GUI, and publishes the connection status for it.
+// - USB: as MP1 and MP2, on the USB OTG1. The USB-C port controller decides the role (usb/usb_manager.hh). As a
+//   device: MIDI + console (usbd_conf.cc). As a host: a MIDI device or a USB drive (usbh_conf.cc, on the controller's
+//   EHCI side), as MP1 (one device, no hubs). Takes the USB settings from the GUI, and publishes the connection status
+//   for it.
 // - controls: USB MIDI to and from the patch, and the USB status, into the param blocks (panel_controls.hh).
-// Next: the panel's controls (as MP2's PanelControls), USB host.
+// Next: the panel's controls (as MP2's PanelControls).
 
 #include "console.hh"
 #include "console/uart_log.hh"
@@ -40,25 +42,6 @@ namespace
 // Not used yet (see conf/ramdisk_conf.hh), but PatchStorage needs one
 RamDrive ramdrive;
 
-// No USB drive yet: a FatFileIO that's never mounted
-struct NoDiskOps : DiskOps {
-	DSTATUS initialize() override {
-		return STA_NOINIT;
-	}
-	DSTATUS status() override {
-		return STA_NOINIT;
-	}
-	DRESULT read(uint8_t *, uint32_t, uint32_t) override {
-		return RES_NOTRDY;
-	}
-	DRESULT write(const uint8_t *, uint32_t, uint32_t) override {
-		return RES_NOTRDY;
-	}
-	DRESULT ioctl(uint8_t, uint8_t *) override {
-		return RES_NOTRDY;
-	}
-};
-NoDiskOps no_usb_ops;
 } // namespace
 
 extern "C" uint32_t SystemCoreClock;
@@ -104,7 +87,7 @@ int main() {
 	//
 	static PanelControls controls{*index.param_blocks.get()};
 	controls.start();
-	controls.start_midi(usb.get_midi_device());
+	controls.start_midi(usb.get_midi_host(), usb.get_midi_device());
 
 	//
 	// Storage
@@ -118,10 +101,8 @@ int main() {
 	}
 	printf("M7: SD card %s\n", sd.is_mounted() ? "mounted" : "not mounted");
 
-	static FatFileIO usb_fileio{&no_usb_ops, Volume::USB};
-
 	auto start = HAL_GetTick();
-	static StorageMessages storage{usb_fileio, sd.get_fileio(), *SharedMemoryS::ptrs.icc_message};
+	static StorageMessages storage{usb.get_msc_fileio(), sd.get_fileio(), *SharedMemoryS::ptrs.icc_message};
 	// The first scan of the volumes can be slow, so do it before the A53s make requests
 	storage.process();
 	printf("M7: patch storage ready (%lu ms)\n", (unsigned long)(HAL_GetTick() - start));

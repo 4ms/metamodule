@@ -39,8 +39,11 @@ endif()
 # Copy main.bin here after each build, for loading over TFTP (see docs/firmware-prox.md)
 set(TFTP_DIR "" CACHE PATH "Copy main.bin here after each build (e.g. /private/tftpboot)")
 
-# Console log level for pr_err(), pr_warn(), etc. (shared with the M7 build)
+# Console log level for pr_err(), pr_warn(), etc. (the A53s; the M7 has M7_LOG_LEVEL, below)
 set(LOG_LEVEL WARN CACHE STRING "Console log level")
+# The M7's own (it prints little, so more of it is useful): USB, storage, MIDI
+set(M7_LOG_LEVEL DEBUG CACHE STRING "Console log level for the M7")
+set_property(CACHE M7_LOG_LEVEL PROPERTY STRINGS DUMP TRACE DEBUG INFO WARN ERROR NONE)
 include(cmake/log_levels.cmake)
 enable_logging()
 
@@ -161,7 +164,7 @@ ExternalProject_Add(
   core_m7
   SOURCE_DIR ${PROJECT_SOURCE_DIR}/src/core_m7
   BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR}/core_m7
-  CMAKE_ARGS -DPROX_EVK=${PROX_EVK} -DLOG_LEVEL=${LOG_LEVEL} -DM7_EXTRA_DEFS=${M7_EXTRA_DEFS}
+  CMAKE_ARGS -DPROX_EVK=${PROX_EVK} -DLOG_LEVEL=${M7_LOG_LEVEL} -DM7_EXTRA_DEFS=${M7_EXTRA_DEFS}
   INSTALL_COMMAND ""
   BUILD_ALWAYS ON
   BUILD_BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/core_m7/main_m7.bin

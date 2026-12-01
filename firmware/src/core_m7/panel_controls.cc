@@ -39,7 +39,14 @@ void PanelControls::start() {
 	HWSemaphoreGlobalBase::enable_all_handlers(1, 0);
 }
 
-void PanelControls::start_midi(UsbMidiDevice &midi_device) {
+void PanelControls::start_midi(MidiHost &midi_host, UsbMidiDevice &midi_device) {
+	this->midi_host = &midi_host;
+
+	// Same as MP1's Controls::start()
+	midi_host.set_rx_callback([this, &midi_host](std::span<uint8_t> rxbuffer) {
+		route_usb_midi_rx(rxbuffer);
+		midi_host.receive();
+	});
 	midi_device.set_rx_callback([this](std::span<uint8_t> rxbuffer) { route_usb_midi_rx(rxbuffer); });
 
 	// Last: fill_param_block() checks this
@@ -69,7 +76,7 @@ void PanelControls::update_metaparams(MetaParams &metaparams) {
 // Same as MP1's Controls::update_midi_connected()
 void PanelControls::update_midi_connected(MetaParams &metaparams) {
 	if (midi_device) {
-		midi_usb_connected_raw.update(midi_device->is_connected());
+		midi_usb_connected_raw.update(midi_host->is_connected() || midi_device->is_connected());
 
 		if (midi_usb_connected_raw.went_low())
 			midi_parser.start_all_notes_off_sequence();
@@ -91,7 +98,8 @@ void PanelControls::process_midi_frame(Params &params, MetaParams &metaparams) {
 		if (params.midi_port == Midi::Event::Port::USB && midi_usb_connected_raw.is_high()) {
 			std::array<uint8_t, 4> bytes;
 			out_msg.make_usb_msg(bytes);
-			if (midi_device->transmit(bytes))
+			bool sent = midi_host->is_connected() ? midi_host->transmit(bytes) : midi_device->transmit(bytes);
+			if (sent)
 				midi_tx_count.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
@@ -120,7 +128,7 @@ void PanelControls::process_midi_frame(Params &params, MetaParams &metaparams) {
 	}
 }
 
-// USB interrupt
+// USB interrupt (device) or main loop (host)
 void PanelControls::route_usb_midi_rx(std::span<uint8_t> rxbuffer) {
 	while (rxbuffer.size() >= 4) {
 		// (USB-MIDI packets with code index 0 are padding)
@@ -134,9 +142,13 @@ void PanelControls::route_usb_midi_rx(std::span<uint8_t> rxbuffer) {
 
 // Bring-up: reports the USB MIDI connection and traffic on the console
 void PanelControls::process() {
-	if (midi_device && midi_device->is_connected() != printed_connected) {
-		printed_connected = midi_device->is_connected();
-		printf("M7: USB MIDI %s\n", printed_connected ? "connected" : "disconnected");
+	if (midi_device && midi_device->is_connected() != printed_device_connected) {
+		printed_device_connected = midi_device->is_connected();
+		printf("M7: USB MIDI (as a device) %s\n", printed_device_connected ? "connected" : "disconnected");
+	}
+	if (midi_host && midi_host->is_connected() != printed_host_connected) {
+		printed_host_connected = midi_host->is_connected();
+		printf("M7: USB MIDI (as a host) %s\n", printed_host_connected ? "connected" : "disconnected");
 	}
 
 	auto now = HAL_GetTick();
