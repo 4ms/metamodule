@@ -416,13 +416,38 @@ perhaps the last one the M7 read; the cause is unknown. OpenOCD sees the same. S
 
 The breadcrumbs, a heartbeat and the M7's cycle count are in it.
 
-**Results.** The M7 reaches its reset handler and `main()` within 1 us of being released. It runs at 200 MHz:
-its cycle counter against the A53s' timer, which is its clock at reset (`ARM_M7_CLK_ROOT`, mux 1). With it
-running, all 25 patches on 4 cores (polling) measure the same as without it (within 0.5 points), with no late
-blocks or SAI errors.
+**Clocks (set by the A53, before starting the M7).** As NXP's EVK examples do (`clock_config.c`), but from the
+A53, which owns the PLLs (NXP's M7 code also re-initializes the audio PLLs, which the player uses):
+- the M7 on SYSTEM_PLL3 at 600 MHz (U-Boot starts that PLL, the boot ROM doesn't; the A53 starts it if it's
+  bypassed);
+- UART4 on SYSTEM_PLL1 / 10 (80 MHz);
+- the clock gates of UART4 and the MU.
 
-**Next:**
-- **M7 clock:** set it from the A53s or from the M7.
-- **Messaging:** the A53s and the M7 can use the MU (messaging unit) for interrupts.
-- **Console:** a console for the M7 (the EVK's UART4).
-- **Controls:** what MP2's M33 does: the controls, USB and the filesystems.
+The A53 tells the M7 its clock through the shared memory.
+
+**The M7's firmware** (`core_m7/main.cc`) sets the MPU as NXP's examples do (`BOARD_InitMemory()`): the
+bottom 1 GB (the peripherals) Device memory, and the TCMs and DDR Normal non-cacheable. The default memory map
+would make the peripherals (0x20000000-0x3FFFFFFF to the M7) cacheable Normal memory. The M7 doesn't use its
+caches: it runs from the TCMs.
+
+**Console.** UART4, 115200 8N1 (`core_m7/console.cc`), on the EVK's second USB serial port: the M7 sets its pins
+(as NXP's `pin_mux.c` does) and the UART, and `printf()` goes there. It prints a banner, then its uptime and
+message count every second.
+
+**Messages.** The MU (`core_m7/mu.hh`): the A53 side is at 0x30AA0000 (GIC SPI 88, as in Linux's device tree:
+the A53 header only has the M7 side), the M7 side is at 0x30AB0000 (NVIC 97). Channel 0 carries one 32-bit word
+at a time each way, and each side gets an interrupt when one arrives. `M7::send()` sends, `M7::set_receiver()`
+takes what comes back (in the A53's MU interrupt, priority 2, below the SAI's DMA). The M7 answers each message
+with the word + 1, in its interrupt.
+
+**Results.**
+- **Start:** the M7 reaches its reset handler and `main()` within 1 us of being released, and runs at 600.0 MHz
+  (its cycle counter against the A53s' timer).
+- **Messages:** at boot the player sends 10000 messages, each after the answer to the last. All 10000 are answered
+  correctly. The round trip is 1.57 us on average, 2.9-3.3 us at most, on the 1-core, 4-core and 4-core
+  (polling) images.
+- **Console:** the M7's console prints on UART4.
+- **Audio:** with the M7 running at 600 MHz, all 25 patches on 4 cores (polling) measure the same as without it,
+  within 0.5 points, with no late blocks or SAI errors.
+
+**Next:** what MP2's M33 does: the controls, USB and the filesystems.

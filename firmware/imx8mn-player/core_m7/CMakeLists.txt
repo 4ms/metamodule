@@ -35,6 +35,7 @@ add_link_options(${MCU_FLAGS} -Wl,--gc-sections -Wl,--no-warn-rwx-segments --spe
 # NXP's startup (startup_MIMX8MN6_cm7.S) and SystemInit() (system_MIMX8MN6_cm7.c), unmodified
 add_executable(main_m7.elf
   main.cc
+  console.cc
   ${DEVICE}/Source/system_MIMX8MN6_cm7.c
   ${DEVICE}/Source/gcc/startup_MIMX8MN6_cm7.S
 )

@@ -16,6 +16,8 @@ struct Shared {
 	uint32_t breadcrumbs[2]; // CoproController::BreadcrumbResetRan, BreadcrumbReachedMain
 	uint32_t heartbeat;		 // counts up in the M7's main loop (every 256 loops)
 	uint32_t cycles;		 // the M7's cycle counter (DWT CYCCNT), as of the last heartbeat
+	uint32_t cpu_hz;		 // the M7's clock (the A53s set it before starting it)
+	uint32_t messages;		 // messages the M7 has received (MU channel 0)
 };
 
 constexpr unsigned SharedAddrVector = 10; // offset 0x28 (words 7-10 are reserved)

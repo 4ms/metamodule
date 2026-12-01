@@ -613,7 +613,8 @@ int main() {
 
 	mdrivlib::CycleCounter counter; // enables core 0's PMU cycle counter
 
-	M7::start();
+	if (M7::start())
+		M7::test_messages(10000);
 
 	if constexpr (NumCores > 1) {
 		// The aux cores must be running before a patch is loaded: loading assigns their modules
