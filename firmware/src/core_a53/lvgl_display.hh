@@ -28,7 +28,6 @@ public:
 	static constexpr uint32_t HwHeight = ScreenBufferConf::height;
 	static constexpr uint32_t ViewWidth = ScreenBufferConf::viewWidth;
 	static constexpr uint32_t ViewHeight = ScreenBufferConf::viewHeight;
-	static constexpr uint32_t Scale = ScreenBufferConf::viewScale;
 	static constexpr uint32_t OffsetX = ScreenBufferConf::viewOffsetX;
 	static constexpr uint32_t OffsetY = ScreenBufferConf::viewOffsetY;
 	static_assert(ScreenBufferConf::rotation == ScreenBufferConf::CCW90, "flush() only implements CCW90");
@@ -75,8 +74,6 @@ private:
 		lv_disp_flush_ready(drv);
 	}
 
-	// GUI (gx, gy) -> panel view (vx, vy) = (OffsetX + gx * Scale + i, OffsetY + gy * Scale + j), i,j < Scale
-	// Panel view (vx, vy) -> hardware (hx, hy) = (HwWidth - 1 - vy, vx), see screen_buffer_conf.hh.
 	// Each view column vx is hardware line vx, so the inner loop writes one framebuffer line
 	// sequentially (right to left) while reading a column of the draw buffer.
 	void flush(const lv_area_t *area, const lv_color_t *pixels) {
