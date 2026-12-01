@@ -2,6 +2,7 @@
 #include "conf/console_uart_conf.hh"
 #include "conf/hsem_conf.hh"
 #include "console/console_buffer_writer.hh"
+#include "console/console_routing.hh"
 #include "console/uart_log.hh"
 #include "drivers/hsem.hh"
 #include "drivers/system_reg.hh"
@@ -84,11 +85,19 @@ struct IrqGuard {
 	}
 };
 
-// Core 1's (core 0 writes to the UART directly, and cores 2 and 3 do too)
+// Cores 0's and 1's (cores 2 and 3 write to the UART directly)
+ConsoleBufferWriter<IrqGuard> core0_writer;
 ConsoleBufferWriter<IrqGuard> core1_writer;
 
 ConsoleBufferWriter<IrqGuard> *this_core_writer() {
-	return mdrivlib::get_core_id() == 1 ? &core1_writer : nullptr;
+	switch (mdrivlib::get_core_id()) {
+		case 0:
+			return &core0_writer;
+		case 1:
+			return &core1_writer;
+		default:
+			return nullptr;
+	}
 }
 
 void write_uart(const char *ptr, int len) {
@@ -154,7 +163,12 @@ bool receive(uint8_t &c) {
 // (src/fs/syscall)
 void MetaModule::UartLog::write_stdout(const char *ptr, int len) {
 	using namespace MetaModule::A53Console;
-	if (auto *writer = this_core_writer(); writer && writer->attached())
+	auto *writer = this_core_writer();
+	// Core 0 empties the buffers into the UART (console_drain.hh), so it writes to the UART directly, except while
+	// the USB console (on the M7) is emptying them instead
+	bool buffered = writer && writer->attached() &&
+					(mdrivlib::get_core_id() != 0 || MetaModule::ConsoleRouting::usb_console_active);
+	if (buffered)
 		writer->write(ptr, len, true);
 	else
 		write_uart(ptr, len);

@@ -23,7 +23,8 @@ void put(char c);
 
 // Once the M7 runs: core 1 writes to its console buffer (UartLog::use_buffer()), as the M7 does, and core 0 sends
 // them on to the UART (console_drain.hh). Core 0 keeps writing to the UART directly: it's the one that empties the
-// buffers, so it can't wait for room in its own.
+// buffers, so it can't wait for room in its own. Except while the USB console (on the M7) is emptying them: then core
+// 0 writes to its buffer too (console/console_routing.hh).
 void enable_buffers();
 bool buffers_enabled();
 

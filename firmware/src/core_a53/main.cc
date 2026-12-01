@@ -7,6 +7,7 @@
 #include "aux_core.hh"
 #include "calibrate/calibration_data.hh"
 #include "console.hh"
+#include "console/uart_log.hh"
 #include "console_drain.hh"
 #include "copro.hh"
 #include "git_version.h"
@@ -44,6 +45,8 @@ int main() {
 	// Core 1's and the M7's console output (see console.hh)
 	static ConsoleDrain console_drain{
 		{&StaticBuffers::console_buffers[0], &StaticBuffers::console_buffers[1], &StaticBuffers::console_buffers[2]}};
+	// Our own output goes to the UART directly, except while the USB console is sending the buffers (console.cc)
+	UartLog::use_buffer(&StaticBuffers::console_buffers[0]);
 
 	// Patch storage, on the M7
 	static FileStorageComm storage_comm{StaticBuffers::storage_message};

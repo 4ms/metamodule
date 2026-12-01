@@ -66,6 +66,7 @@ inline bool start_m7() {
 	index.device_settings_message = &StaticBuffers::icc_device_settings_message;
 	index.usb_connection_status = &StaticBuffers::usb_connection_status;
 	index.console_buffers = StaticBuffers::console_buffers.data();
+	index.usb_console_active = 0;
 	index.magic = SharedIndex::ValidMagic;
 
 	auto size = size_t(m7_firmware_end - m7_firmware);

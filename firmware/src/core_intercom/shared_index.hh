@@ -34,8 +34,12 @@ struct SharedIndex {
 	InterCorePtr32<DeviceSettingsMessage> device_settings_message;		// USB settings: GUI (A35) -> M33
 	InterCorePtr32<UsbConnectionStatusBlock> usb_connection_status; // USB status: M33 -> GUI (A35)
 	InterCorePtr32<ConcurrentBuffer> console_buffers; // [3]: A35 core 0, A35 core 1, M33 -> M33 (console)
+
+	// prox: the USB console (M7) is sending the console buffers, not the UART drain (A53s): see console_routing.hh.
+	// (On MP2, the M33 does both.)
+	volatile uint32_t usb_console_active;
 };
-static_assert(sizeof(SharedIndex) == 28);
+static_assert(sizeof(SharedIndex) == 32);
 
 // The console buffers: for all cores, so the same layout on the A35 and the M33
 inline constexpr unsigned NumConsoleBuffers = 3;

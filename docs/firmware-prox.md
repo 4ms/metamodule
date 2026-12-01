@@ -69,8 +69,14 @@ interface) only has its startup line and fault reports.
   card (uSDHC2) and the NOR flash volume. There's no NOR flash driver yet, so that volume is in RAM
   (`src/prox-stubs/drivers/qspi_flash_driver.hh`): the default patches are there, and settings saved to it are lost
   at reset.
-- **Not yet:** the controls, USB, MIDI, jack sense, the display, NOR flash, WiFi, async module threads, libc file
-  access to the SD card from modules.
+- **M7, USB:** a device (USB MIDI + console, as on MP1 and MP2) on the USB OTG1 port (the EVK's USB-C port, not the
+  power one), once a computer supplies VBUS (`src/core_m7/usb/usb_manager.hh`). It runs MP1's USB classes and
+  device manager, on the ST USB Device Library, as MP2's M33 does. The low level is mdrivlib's driver for the
+  i.MX8MN's controller (a ChipIdea core), which has the API of ST's HAL PCD (`target/imx8mn/drivers/usb_pcd.h`), so
+  `src/core_m7/usbd_conf.cc` is MP2's with a few changes. While a computer has the USB console open, it gets the
+  console instead of the UART (the A53s and the M7 share that flag: `console/console_routing.hh`).
+- **Not yet:** the controls, USB host and the USB-C controller (the p1's FUSB302), MIDI to and from the patch, jack
+  sense, the display, NOR flash, WiFi, async module threads, libc file access to the SD card from modules.
 
 ## Inter-core
 
@@ -111,6 +117,9 @@ Found on the EVK, all with NXP's boot image:
   (`src/core_m7/system_init.cc`). NXP's own M7 examples don't cache DDR at all.
 - **UART2** (the console) is the A53s' only (TF-A's RDC setup): the M7 can't write to it, so the A53s send its
   console buffer on. UART4 is the M7's.
+- **Clock gates** (CCM_CCGRn) have a setting per RDC domain, and a write only changes the writer's own: the A53s are
+  domain 0, the M7 (and the debugger's M7 port) domain 1. The USB controller's gate is off after boot, and an access to
+  it then never completes: it hangs whatever made it (the debugger's AHB port did, until the gate went on).
 
 ## Layout
 
