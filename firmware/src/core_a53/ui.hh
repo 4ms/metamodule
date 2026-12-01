@@ -14,7 +14,9 @@
 #include "sync_params.hh"
 #include "thorvg.h"
 #include "user_settings/settings_file.hh"
+#include <algorithm>
 #include <atomic>
+#include <string_view>
 
 namespace MetaModule
 {
@@ -133,6 +135,8 @@ public:
 
 	void update() {
 		keys.poll();
+		if (auto cmd = keys.take_command())
+			run_console_command(*cmd);
 
 		update_screen();
 
@@ -177,6 +181,37 @@ public:
 	std::atomic<bool> new_patch_data = false;
 
 private:
+	// Console commands (console_keys.hh: ':' then the command, then Enter). For bring-up without a screen.
+	void run_console_command(std::string_view cmd) {
+		while (cmd.size() && cmd.front() == ' ')
+			cmd.remove_prefix(1);
+		while (cmd.size() && cmd.back() == ' ')
+			cmd.remove_suffix(1);
+
+		if (cmd.starts_with("load ")) {
+			auto path = cmd.substr(5);
+			while (path.size() && path.front() == ' ')
+				path.remove_prefix(1);
+
+			// A volume is required (split_volume() would take the RAM disk)
+			bool has_volume = std::ranges::any_of(volume_labels, [&](auto &label) { return path.starts_with(label.first); });
+			if (!has_volume) {
+				printf("load: start the path with its volume: usb:, sdc:, or nor:\n");
+				return;
+			}
+			printf("Loading %.*s\n", int(path.size()), path.data());
+			page_manager.load_patch(path);
+
+		} else if (cmd == "help" || cmd == "?" || cmd.empty()) {
+			printf("Commands (type ':' first, then Enter):\n"
+				   "  load <vol>:<path>  open and play a patch, e.g. :load usb:dir/patch.yml (vol: usb, sdc, nor)\n"
+				   "The M7 lists each volume's patches when it scans them.\n");
+
+		} else {
+			printf("Unknown command '%.*s' (:help for the list)\n", int(cmd.size()), cmd.data());
+		}
+	}
+
 	uint32_t last_page_update_tm = 0;
 	uint32_t last_lv_update_tm = 0;
 

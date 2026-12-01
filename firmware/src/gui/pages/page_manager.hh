@@ -65,6 +65,7 @@ class PageManager {
 
 	enum class MidiPCLoadState { Idle, Requesting, Loading };
 	PatchLocation midi_pc_target_loc{};
+	PatchLocation path_target_loc{}; // load_patch()
 	PageId midi_pc_target_page = PageId::PatchView;
 
 public:
@@ -117,6 +118,25 @@ public:
 	// for screenshots/testing, bypassing manual navigation).
 	void request_page(PageId id, PageArguments args = {}) {
 		page_list.request_initial_page(id, args);
+	}
+
+	// Open a patch, show it, and play it, as MIDI program change patch loading does. The path starts with its
+	// volume (e.g. "usb:dir/patch.yml": see split_volume()). (Used by consoles that load patches by name.)
+	bool load_patch(std::string_view path) {
+		auto [filename, vol] = split_volume(path);
+		path_target_loc = PatchLocation{std::string(filename), vol};
+
+		auto result = patch_switch.jump_to_patch(path_target_loc, [this]() {
+			PageArguments args;
+			args.patch_loc_hash = PatchLocHash{path_target_loc};
+			gui_state.force_redraw_patch = true;
+			page_list.request_new_page_no_history(PageId::PatchView, args);
+			info.patch_playloader.request_load_view_patch();
+		});
+
+		if (!result.success)
+			pr_err("Error loading patch %.*s: %s\n", int(path.size()), path.data(), result.error_string.c_str());
+		return result.success;
 	}
 
 	void update_current_page() {
