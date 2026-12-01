@@ -13,6 +13,11 @@
 //
 // Each run processes RunSamples samples of silence in blocks of 32 (as main-headless.cc does) and
 // reports the time and the load: the time as a percentage of the audio's duration at 48 kHz.
+//
+// Live mode: if a PCM3168 codec board answers (platform_audio.cc), the player instead plays each patch in
+// real time on the codec, LIVE_SECONDS each, round and round: the SDMA interrupt (every 32 frames) runs the
+// patch for the block, with codec inputs 1-6 on the patch's audio inputs and its audio outputs 1-8 on the codec
+// outputs. It reports the load (the time in the interrupt, as a percentage of a block's 667 us).
 #include "audio_wrapper.hh"
 #include "drivers/cycle_counter.hh"
 #include "drivers/interrupt.hh"
@@ -21,8 +26,10 @@
 #include "patch-serial/yaml_to_patch.hh"
 #include "patch_play/patch_player.hh"
 #include "platform.hh"
+#include "platform_audio.hh"
 #include "plugin/Plugin.hpp"
 #include "util/fixed_vector.hh"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdio>
@@ -294,6 +301,78 @@ bool load(Player &p, const EmbeddedPatch &patch) {
 	return true;
 }
 
+//
+// Live mode: the patch plays on the codec, in the SDMA interrupt
+//
+namespace Live
+{
+namespace Audio = Platform::Audio;
+
+// Codec sample <-> volts: the firmware's default calibration (calibrate/calibration_data.hh), without the MetaModule
+// hardware's output inversion
+constexpr float VoltsPerCount = 10.3f / 8388608.f;
+constexpr float CountsPerVolt = 8388608.f / 10.3f;
+
+std::atomic<PatchPlayer *> playing{nullptr};
+
+mdrivlib::CycleCounter *counter = nullptr;
+// Written by the callback, read by main()
+std::atomic<uint64_t> busy_cycles{0};
+std::atomic<uint32_t> max_cycles{0};
+
+int32_t to_sample(float volts) {
+	auto c = int32_t(volts * CountsPerVolt);
+	c = std::clamp<int32_t>(c, -8388608, 8388607);
+	return int32_t(uint32_t(c) << 8);
+}
+
+void callback(const int32_t *in, int32_t *out) {
+	auto p = playing.load(std::memory_order_acquire);
+	counter->start_measurement();
+
+	if (p) {
+		for (uint32_t f = 0; f < Audio::BlockFrames; f++) {
+			for (uint32_t ch = 0; ch < Audio::NumIns; ch++)
+				p->set_panel_input(ch, float(in[f * Audio::NumIns + ch] >> 8) * VoltsPerCount);
+
+			p->update_patch();
+
+			for (uint32_t ch = 0; ch < Audio::NumOuts; ch++)
+				out[f * Audio::NumOuts + ch] = to_sample(p->get_panel_output(ch));
+		}
+	} else {
+		std::fill(out, out + Audio::BlockFrames * Audio::NumOuts, 0);
+	}
+
+	counter->end_measurement();
+	auto t = counter->get_last_measurement_raw();
+	busy_cycles.fetch_add(t, std::memory_order_relaxed);
+	if (t > max_cycles.load(std::memory_order_relaxed))
+		max_cycles.store(t, std::memory_order_relaxed);
+}
+
+void patch_all_jacks(PatchPlayer &p) {
+	for (auto i = 0u; i < Audio::NumIns; i++)
+		p.set_input_jack_patched_status(i, true);
+	for (auto i = 0u; i < Audio::NumOuts; i++)
+		p.set_output_jack_patched_status(i, true);
+}
+
+// Switches the codec to player p (the callback outputs silence while it switches)
+void play(Player &p) {
+	playing.store(nullptr, std::memory_order_release);
+	// The callback runs on this core, so it isn't half-way through a block now: from here on, it sees nullptr
+
+	active_player = p.player.get();
+	patch_all_jacks(*p.player);
+	// Re-assign the aux cores' modules
+	p.player->rebalance_modules(PatchPlayer::Balance::UseStored);
+
+	playing.store(p.player.get(), std::memory_order_release);
+}
+
+} // namespace Live
+
 // How the balancer split the patch: modules per core, and each core's share of the measured module time
 void print_balance(Player const &p) {
 	auto &cores = p.player->get_module_cores();
@@ -314,12 +393,59 @@ void print_balance(Player const &p) {
 	printf("\n");
 }
 
+// Plays each patch on the codec for LIVE_SECONDS, round and round. Prints the load every second.
+[[noreturn]] void run_live(uint32_t cpu_MHz) {
+	namespace Audio = Platform::Audio;
+	const double cycles_per_block = double(cpu_MHz) * 1e6 * Audio::BlockFrames / Audio::SampleRate;
+	const auto ticks_per_sec = Platform::ticks_per_sec();
+
+	for (unsigned round = 0;; round++) {
+		for (auto &p : players) {
+			if (!p.loaded)
+				continue;
+			Live::play(p);
+			printf("\nPlaying %s on %u core%s\n", p.name.c_str(), NumCores, NumCores > 1 ? "s" : "");
+			if constexpr (NumCores > 1)
+				print_balance(p);
+
+			auto st0 = Audio::stats();
+			Live::busy_cycles.store(0);
+			Live::max_cycles.store(0);
+			auto next = Platform::ticks() + ticks_per_sec;
+			for (unsigned sec = 1; sec <= LIVE_SECONDS; sec++) {
+				// Experiment: the second half of the time with silence on the patch's inputs
+				while (Platform::ticks() < next)
+					asm volatile("wfi");
+				next += ticks_per_sec;
+
+				auto st = Audio::stats();
+				auto blocks = st.blocks - st0.blocks;
+				auto busy = Live::busy_cycles.exchange(0);
+				auto max = Live::max_cycles.exchange(0);
+				printf("  %2us: load %5.1f%% avg, %5.1f%% max. %u blocks, late %u, SAI errors %u\n",
+					   sec,
+					   blocks ? 100.0 * double(busy) / (double(blocks) * cycles_per_block) : 0.0,
+					   100.0 * double(max) / cycles_per_block,
+					   unsigned(blocks),
+					   unsigned(st.late - st0.late),
+					   unsigned(st.sai_errors - st0.sai_errors));
+				st0 = st;
+			}
+		}
+		if (round == 0)
+			printf("\nDone. (Keeps playing the patches in turn)\n");
+	}
+}
+
 } // namespace
 
 int main() {
 	setvbuf(stdout, nullptr, _IONBF, 0);
 
 	auto mhz = Platform::set_cpu_clock(CpuMHz, VddArm_mV);
+	// DDR self-refresh off: it costs real-time audio up to 5 points of load (see platform.hh). The benchmark
+	// numbers are the same either way.
+	Platform::set_ddr_self_refresh(false);
 	printf("A53 clock: %u MHz. Patch player built for %u core%s%s\n",
 		   unsigned(mhz),
 		   NumCores,
@@ -351,6 +477,14 @@ int main() {
 		}
 	}
 
+	// Audio: if a codec answers, play the patches live (it outputs silence until a patch plays)
+	static mdrivlib::CycleCounter live_counter;
+	Live::counter = &live_counter;
+	bool live = Platform::Audio::init(Live::callback) >= 0;
+	if (live)
+		printf("PCM3168 codec found: after the benchmark, playing the patches live, %u s each\n",
+			   unsigned(LIVE_SECONDS));
+
 	std::list<rack::plugin::Plugin> builtin_plugins;
 	load_internal_plugins(builtin_plugins);
 	unsigned num_modules = 0;
@@ -365,6 +499,7 @@ int main() {
 	for (uint32_t i = 0; i < num_embedded_patches; i++)
 		load(players[i], embedded_patches[i]);
 
+	// The benchmark (also with the codec board: so live and benchmark numbers are from the same patches and build)
 	printf("\nEach patch on %u core%s, %u s of audio:\n", NumCores, NumCores > 1 ? "s" : "", unsigned(RUN_SECONDS));
 	for (auto &p : players) {
 		if (!p.loaded)
@@ -377,6 +512,11 @@ int main() {
 		print_result(label, p, run(p));
 		if constexpr (NumCores > 1)
 			print_balance(p);
+	}
+
+	if (live) {
+		Platform::Audio::start();
+		run_live(mhz); // doesn't return
 	}
 
 	if constexpr (NumCores == 1)

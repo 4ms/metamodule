@@ -1,23 +1,18 @@
-// Audio test: SAI5 TDM + SDMA (mdrivlib target/imx8mn_ca53/drivers/sai_tdm.hh) with a PCM3168 codec board on the
-// 8MNANOLPD4-EVK's 40-pin header J1003:
-//   pin 21 MCLK (ECSPI2_MISO pad), 36 BCLK (SAI5_RXD2 pad), 37 LRCLK (SAI5_RXD1 pad),
-//   35 DAC data to the codec (SAI5_RXD3 pad), 38 ADC data from the codec (SAI5_RXD0 pad),
-//   3 SDA / 5 SCL (I2C3, level-shifted to 3.3V on the EVK), 39 GND,
-//   40 codec reset, active low (SAI5_RXC pad as GPIO3_IO20).
+// Audio test: SAI5 TDM + SDMA with a PCM3168 codec board on the 8MNANOLPD4-EVK's 40-pin header J1003
+// (platform_audio.cc has the wiring).
 //
 // Scans I2C3, sets up the PCM3168 if it answers (at 0x44-0x47), then runs audio: outputs 1-6 = inputs 1-6,
 // output 7 = 440 Hz sine, output 8 = 1 kHz sine (both -6 dBFS). With no codec, runs a loopback test instead
 // (jumper pin 35 to pin 38): checks that each slot comes back on its own channel, in order. Prints, every second: blocks per second,
-// late callbacks, DMA restarts, SAI FIFO errors, the callback's time, and each input's peak level.
-// Prints "Done." after RUN_SECONDS, and keeps running.
+// late callbacks, SAI FIFO errors, the callback's time, and each input's peak level.
+// Seconds 4-7 test overruns: the callback is made to take longer (see stress() in main()), and the stats
+// show whether the stream recovers. Prints "Done." after RUN_SECONDS, and keeps running.
 
-#include "drivers/codec_PCM3168_registers.hh"
 #include "drivers/cycle_counter.hh"
-#include "drivers/sai_tdm.hh"
-#include "fsl_i2c.h"
-#include "fsl_iomuxc.h"
 #include "platform.hh"
+#include "platform_audio.hh"
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <utility>
@@ -34,155 +29,10 @@ namespace
 constexpr uint32_t CpuMHz = 1500;
 constexpr uint32_t VddArm_mV = 1000;
 
-///////////// SAI5 on J1003
-
-void sai5_pins() {
-	IOMUXC_SetPinMux(IOMUXC_ECSPI2_MISO_SAI5_MCLK, 0);
-	IOMUXC_SetPinConfig(IOMUXC_ECSPI2_MISO_SAI5_MCLK, 0xd6);
-	IOMUXC_SetPinMux(IOMUXC_SAI5_RXD2_SAI5_TX_BCLK, 0);
-	IOMUXC_SetPinConfig(IOMUXC_SAI5_RXD2_SAI5_TX_BCLK, 0xd6);
-	IOMUXC_SetPinMux(IOMUXC_SAI5_RXD1_SAI5_TX_SYNC, 0);
-	IOMUXC_SetPinConfig(IOMUXC_SAI5_RXD1_SAI5_TX_SYNC, 0xd6);
-	IOMUXC_SetPinMux(IOMUXC_SAI5_RXD3_SAI5_TX_DATA0, 0);
-	IOMUXC_SetPinConfig(IOMUXC_SAI5_RXD3_SAI5_TX_DATA0, 0xd6);
-	IOMUXC_SetPinMux(IOMUXC_SAI5_RXD0_SAI5_RX_DATA0, 0);
-	IOMUXC_SetPinConfig(IOMUXC_SAI5_RXD0_SAI5_RX_DATA0, 0xd6);
-}
-
-constexpr mdrivlib::SaiTdmConf AudioConf{
-	.SaiNum = 5,
-	.SdmaNum = 2,
-	.tx_dma_event = 9,
-	.rx_dma_event = 8,
-	.num_outs = 8,
-	.num_ins = 6,
-	.block_frames = 32,
-	.init_pins = sai5_pins,
-};
-
-using Audio = mdrivlib::SaiTdm<AudioConf>;
-Audio audio;
-
-constexpr uint32_t NumIns = AudioConf.num_ins;
-constexpr uint32_t NumOuts = AudioConf.num_outs;
-constexpr uint32_t BlockFrames = AudioConf.block_frames;
-
-///////////// Codec reset: J1003 pin 40 (SAI5_RXC pad as GPIO3_IO20), active low
-
-constexpr uint32_t CodecResetPin = 20;
-
-void codec_reset_init() {
-	GPIO3->DR &= ~(1u << CodecResetPin); // in reset
-	GPIO3->GDIR |= (1u << CodecResetPin);
-	IOMUXC_SetPinMux(IOMUXC_SAI5_RXC_GPIO3_IO20, 0);
-	IOMUXC_SetPinConfig(IOMUXC_SAI5_RXC_GPIO3_IO20, 0xd6);
-}
-
-void codec_reset_release() {
-	GPIO3->DR |= (1u << CodecResetPin);
-}
-
-///////////// I2C3 and the PCM3168
-
-constexpr uint32_t I2cClockHz = 24'000'000;
-
-void i2c3_init() {
-	CLOCK_SetRootMux(kCLOCK_RootI2c3, kCLOCK_I2cRootmuxOsc24M);
-	CLOCK_SetRootDivider(kCLOCK_RootI2c3, 1, 1);
-	IOMUXC_SetPinMux(IOMUXC_I2C3_SCL_I2C3_SCL, 1U);
-	IOMUXC_SetPinConfig(IOMUXC_I2C3_SCL_I2C3_SCL, 0x1C3);
-	IOMUXC_SetPinMux(IOMUXC_I2C3_SDA_I2C3_SDA, 1U);
-	IOMUXC_SetPinConfig(IOMUXC_I2C3_SDA_I2C3_SDA, 0x1C3);
-
-	i2c_master_config_t cfg;
-	I2C_MasterGetDefaultConfig(&cfg);
-	cfg.baudRate_Bps = 100'000;
-	I2C_MasterInit(I2C3, &cfg, I2cClockHz);
-}
-
-status_t i2c_xfer(uint8_t addr, i2c_direction_t dir, uint8_t reg, uint8_t *data, size_t len) {
-	i2c_master_transfer_t xfer{};
-	xfer.flags = kI2C_TransferDefaultFlag;
-	xfer.slaveAddress = addr;
-	xfer.direction = dir;
-	xfer.subaddress = reg;
-	xfer.subaddressSize = 1;
-	xfer.data = data;
-	xfer.dataSize = len;
-	return I2C_MasterTransferBlocking(I2C3, &xfer);
-}
-
-bool i2c_present(uint8_t addr) {
-	uint8_t dummy;
-	i2c_master_transfer_t xfer{};
-	xfer.flags = kI2C_TransferDefaultFlag;
-	xfer.slaveAddress = addr;
-	xfer.direction = kI2C_Read;
-	xfer.data = &dummy;
-	xfer.dataSize = 1;
-	return I2C_MasterTransferBlocking(I2C3, &xfer) == kStatus_Success;
-}
-
-void i2c_scan() {
-	printf("I2C3 devices:");
-	bool any = false;
-	for (uint8_t a = 0x08; a < 0x78; a++) {
-		if (i2c_present(a)) {
-			printf(" 0x%02x", a);
-			any = true;
-		}
-	}
-	printf(any ? "\n" : " none\n");
-}
-
-bool codec_write(uint8_t addr, uint8_t reg, uint8_t val) {
-	return i2c_xfer(addr, kI2C_Write, reg, &val, 1) == kStatus_Success;
-}
-
-int codec_read(uint8_t addr, uint8_t reg) {
-	uint8_t val = 0;
-	return i2c_xfer(addr, kI2C_Read, reg, &val, 1) == kStatus_Success ? val : -1;
-}
-
-// Same setup as MetaModule MP1 (mdrivlib drivers/codec_PCM3168.cc): slave, 24-bit I2S TDM, 48kHz single rate,
-// differential ADC inputs, ADC high-pass filters off.
-bool codec_init(uint8_t addr) {
-	using namespace mdrivlib::CodecPCM3168Register;
-	// ORs register fields (of different enum types) into a byte
-	auto v = [](auto... fields) { return uint8_t((uint32_t(std::to_underlying(fields)) | ...)); };
-	const std::array<std::pair<uint8_t, uint8_t>, 11> regs{{
-		{ResetControl::Address, v(ResetControl::NoReset, ResetControl::NoResync, ResetControl::Single)},
-		{DacControl1::Address, v(DacControl1::I2S_TDM_24bit, DacControl1::SlaveMode)},
-		{DacControl2::Address, DacControl2::DacAllEnable},
-		{DacSoftMute::Address, v(DacSoftMute::NoDacMuted)},
-		{DacAllAtten::Address, v(DacAtten::ZeroDB)},
-		{AdcSamplingMode::Address, v(AdcSamplingMode::Single)},
-		{AdcControl1::Address, v(AdcControl1::SlaveMode, AdcControl1::I2S_TDM_24bit)},
-		{AdcControl2::Address, v(AdcControl2::AdcAllHPFDisabled)},
-		{AdcSoftMute::Address, v(AdcSoftMute::NoAdcMuted)},
-		{AdcAllAtten::Address, v(AdcAtten::ZeroDB)},
-		{AdcInputType::Address, v(AdcInputType::AllAdcDifferential)},
-	}};
-
-	// Mode control register reset and resync, now that the clocks run
-	codec_write(addr, ResetControl::Address, v(ResetControl::Reset, ResetControl::Resync, ResetControl::Single));
-	mdelay(10);
-
-	bool ok = true;
-	for (auto [reg, val] : regs) {
-		if (!codec_write(addr, reg, val)) {
-			printf("Codec: writing 0x%02x failed\n", reg);
-			ok = false;
-		}
-	}
-	printf("Codec registers 0x40-0x42: %02x %02x %02x, 0x50-0x51: %02x %02x\n",
-		   codec_read(addr, 0x40),
-		   codec_read(addr, 0x41),
-		   codec_read(addr, 0x42),
-		   codec_read(addr, 0x50),
-		   codec_read(addr, 0x51));
-	return ok;
-}
+namespace Audio = Platform::Audio;
+constexpr uint32_t NumIns = Audio::NumIns;
+constexpr uint32_t NumOuts = Audio::NumOuts;
+constexpr uint32_t BlockFrames = Audio::BlockFrames;
 
 ///////////// The audio callback
 
@@ -239,16 +89,28 @@ void process_loopback(const int32_t *in, int32_t *out) {
 
 void process_audio(const int32_t *in, int32_t *out);
 
-void process(uint32_t block) {
-	cycles->start_measurement();
+// Overrun test: the callback also busy-waits for burn_us (every block), or one_shot_us (once)
+std::atomic<uint32_t> burn_us{0};
+std::atomic<uint32_t> one_shot_us{0};
 
-	const int32_t *in = audio.in_block(block);
-	int32_t *out = audio.out_block(block);
+void burn(uint32_t us) {
+	auto end = Platform::ticks() + uint64_t(us) * Platform::ticks_per_sec() / 1'000'000;
+	while (Platform::ticks() < end)
+		;
+}
+
+void process(const int32_t *in, int32_t *out) {
+	cycles->start_measurement();
 
 	if (loopback_mode)
 		process_loopback(in, out);
 	else
 		process_audio(in, out);
+
+	if (auto us = one_shot_us.exchange(0))
+		burn(us);
+	else if (auto us = burn_us.load())
+		burn(us);
 
 	cycles->end_measurement();
 	auto t = cycles->get_last_measurement_raw();
@@ -258,7 +120,7 @@ void process(uint32_t block) {
 
 // Outputs 1-6 = inputs 1-6, outputs 7-8 = sines. Meters the inputs.
 void process_audio(const int32_t *in, int32_t *out) {
-	constexpr float Fs = Audio::sample_rate();
+	constexpr float Fs = Audio::SampleRate;
 	constexpr float TwoPi = 6.2831853f;
 	constexpr float Amp = 0.5f * 2147483647.f; // -6 dBFS
 	for (uint32_t f = 0; f < BlockFrames; f++) {
@@ -294,81 +156,89 @@ int main() {
 		   unsigned(mhz),
 		   unsigned(NumOuts),
 		   unsigned(NumIns),
-		   unsigned(Audio::sample_rate() / 1000),
+		   unsigned(Audio::SampleRate / 1000),
 		   unsigned(BlockFrames));
 
 	static mdrivlib::CycleCounter counter;
 	cycles = &counter;
 
-	codec_reset_init();
-	i2c3_init();
-
-	// The codec comes out of reset with its system clock (MCLK) running
-	audio.init(process);
-	audio.start_mclk();
-	mdelay(10);
-	codec_reset_release();
-	mdelay(20);
-	i2c_scan();
-
-	int codec_addr = -1;
-	for (uint8_t a = 0x44; a <= 0x47; a++) {
-		if (i2c_present(a)) {
-			codec_addr = a;
-			break;
-		}
-	}
+	int codec_addr = Audio::init(process);
+	Audio::i2c_scan();
 	if (codec_addr < 0) {
 		printf("No PCM3168 at 0x44-0x47: loopback test (jumper J1003 pin 35 to pin 38)\n");
 		loopback_mode = true;
-	}
-
-	audio.start();
-
-	if (codec_addr >= 0) {
+	} else
 		printf("PCM3168 at 0x%02x\n", codec_addr);
-		mdelay(10);
-		codec_init(codec_addr);
-	}
+
+	Audio::start();
 
 	auto ticks_per_sec = Platform::ticks_per_sec();
 	auto next = Platform::ticks() + ticks_per_sec;
-	uint32_t last_blocks = 0;
-	uint32_t last_tbcr = I2S5->TBCR, last_rbcr = I2S5->RBCR;
+	auto last = Audio::stats();
+	auto last_loop = loop;
+	uint32_t last_tbcr = Audio::tx_bit_count(), last_rbcr = Audio::rx_bit_count();
+
+	// Overrun test, in seconds 4-7 (a block is 667 us): what each second does to the callback
+	struct Stress {
+		uint32_t burn_us;
+		uint32_t one_shot_us;
+		const char *label;
+	};
+	auto stress = [](uint32_t sec) -> Stress {
+		switch (sec) {
+			case 4:
+				return {550, 0, "callback +550us every block (no overrun)"};
+			case 5:
+				return {0, 2000, "callback +2ms once (3 blocks late)"};
+			case 7:
+				return {800, 0, "callback +800us every block (overruns all second)"};
+			default:
+				return {0, 0, ""};
+		}
+	};
+
 	for (uint32_t sec = 1;; sec++) {
+		auto st_now = stress(sec);
+		burn_us = st_now.burn_us;
+		one_shot_us = st_now.one_shot_us;
+
 		while (Platform::ticks() < next)
 			asm volatile("wfi");
 		next += ticks_per_sec;
+		burn_us = 0;
 
-		uint32_t blocks = audio.stats.blocks;
-		uint32_t tbcr = I2S5->TBCR, rbcr = I2S5->RBCR;
+		auto st = Audio::stats();
+		uint32_t tbcr = Audio::tx_bit_count(), rbcr = Audio::rx_bit_count();
 		if (sec == 1)
 			printf("Bit clocks: TX %u Hz, RX %u Hz\n", unsigned(tbcr - last_tbcr), unsigned(rbcr - last_rbcr));
 		last_tbcr = tbcr;
 		last_rbcr = rbcr;
 		auto m = meters;
 		meters = {};
+		auto lp = loop;
 
 		if (sec <= RUN_SECONDS || sec % 10 == 0) {
-			printf("%3us: %u blocks/s, late %u, DMA restarts %u, SAI errors %u, callback %.1f us max. In (dBFS):",
+			printf("%3us: %u blocks, late %u, SAI errors %u, callback %.1f us max. In (dBFS):",
 				   unsigned(sec),
-				   unsigned(blocks - last_blocks),
-				   unsigned(audio.stats.late),
-				   unsigned(audio.stats.restarts),
-				   unsigned(audio.stats.sai_errors),
+				   unsigned(st.blocks - last.blocks),
+				   unsigned(st.late - last.late),
+				   unsigned(st.sai_errors - last.sai_errors),
 				   float(m.max_cycles) / float(mhz));
 			for (auto p : m.peak)
 				printf(" %.0f", dBFS(p));
+			if (st_now.label[0])
+				printf("  [%s]", st_now.label);
 			printf("\n");
 			if (loopback_mode) {
 				printf("     Loopback: %u frames good, %u bad, %u silent. Latency %u frames\n",
-					   unsigned(loop.good),
-					   unsigned(loop.bad),
-					   unsigned(loop.silent),
-					   unsigned(loop.latency));
+					   unsigned(lp.good - last_loop.good),
+					   unsigned(lp.bad - last_loop.bad),
+					   unsigned(lp.silent - last_loop.silent),
+					   unsigned(lp.latency));
 			}
 		}
-		last_blocks = blocks;
+		last = st;
+		last_loop = lp;
 
 		if (sec == RUN_SECONDS)
 			printf("Done. (Audio keeps running; stats every 10s)\n");

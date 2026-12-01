@@ -31,6 +31,7 @@ set(MCUX ${LIBDIR}/mcux-drivers)
 
 set(TFTP_DIR "" CACHE PATH "Copy imx8mn-player.bin here after each build (e.g. /private/tftpboot)")
 set(RUN_SECONDS 10 CACHE STRING "Seconds of audio (at 48kHz) to process in each run")
+set(LIVE_SECONDS 10 CACHE STRING "Live mode (with the codec board): seconds to play each patch")
 set(PLAYER_PATCHES
     "Djembe4verb;Braids-Quad;EnOscPoly4;Befaco4msPlayground"
     CACHE STRING "Patches (patches/default/<name>.yml) to build in. The first four also run on cores 0-3 at once")
@@ -94,6 +95,7 @@ target_link_libraries(CoreModules-4ms PUBLIC coreproc_plugin_export)
 #
 add_library(platform OBJECT
   platform.cc
+  platform_audio.cc
   system.cc
   ${FWDIR}/system/eh_frame_ca35.cc
   ${FWDIR}/imx8mn-bringup/mmu.cc
@@ -211,6 +213,7 @@ function(add_player num_cores mode)
     SIMULATOR
     METAMODULE
     RUN_SECONDS=${RUN_SECONDS}
+    LIVE_SECONDS=${LIVE_SECONDS}
     IMX8MN
     CORE_CA53
     CPU_MIMX8MN6DVTJZ_ca53
@@ -313,6 +316,7 @@ add_executable(imx8mn-audiotest
   audiotest.cc
   $<TARGET_OBJECTS:platform>
 )
+# (platform_audio.cc, the SAI5/codec side, is in the platform library)
 target_include_directories(imx8mn-audiotest PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}
   ${TARGET_DIR}

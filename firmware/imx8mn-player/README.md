@@ -17,6 +17,13 @@ instead.
 Each run processes `RUN_SECONDS` (default 10) seconds of silence at 48 kHz, in blocks of 32 as
 `main-headless.cc` does, and prints the time and the load (time / audio duration).
 
+**Live mode:** if the PCM3168 codec board is connected (see "Audio test" below), the player plays the patches
+on it in real time instead: each for `LIVE_SECONDS` (default 10), round and round. The SDMA interrupt runs the
+patch for each 32-frame block on core 0 (which signals the other cores every sample, as above), with codec
+inputs 1-6 on the patch's audio inputs 1-6 and its audio outputs 1-8 on the codec's outputs (volts <-> codec
+samples with the firmware's default calibration, not inverted). Every second it prints the load (the time in
+the interrupt as a percentage of a block, 667 us), average and maximum, late blocks and SAI FIFO errors.
+
 ## Build
 
 ```
@@ -24,7 +31,8 @@ cmake -B build -DTFTP_DIR=/private/tftpboot
 cmake --build build
 ```
 
-Options: `-DPLAYER_PATCHES="A;B;C;D"` (names in `patches/default/`, without `.yml`), `-DRUN_SECONDS=n`.
+Options: `-DPLAYER_PATCHES="A;B;C;D"` (names in `patches/default/`, without `.yml`), `-DRUN_SECONDS=n`,
+`-DLIVE_SECONDS=n`.
 
 One-time U-boot setup for TFTP:
 ```
@@ -151,17 +159,47 @@ SAI5 in TDM (8 slots out, 6 in, 32-bit slots, 48 kHz) with SDMA double buffers, 
 It holds the codec in reset until MCLK runs (the PCM3168 doesn't answer on I2C while in reset), scans I2C3,
 and sets up a PCM3168 at 0x44-0x47 (as MP1 does). Then outputs 1-6 = inputs 1-6, and outputs
 7/8 are 440 Hz / 1 kHz sines at -6 dBFS. Every second it prints blocks per second (1500 for 32-frame blocks),
-late callbacks, DMA restarts, SAI FIFO errors, the callback's time and the inputs' peak levels.
+late callbacks, SAI FIFO errors, the callback's time and the inputs' peak levels. Seconds 4-7 test
+overruns: the callback is made to take 550 us longer every block, then 2 ms longer once, then 800 us longer
+every block for a second.
 
 With no codec on I2C it runs a loopback test instead: jumper pin 35 to pin 38, and it checks that each slot
 comes back on its own channel, frame after frame.
 
-Results (2026-11-30), with the loopback jumper: TX and RX bit clocks 12.288 MHz, 1500 blocks/s, no DMA
-restarts. All 480287 frames in 10 s came back right (each slot on its own channel, in order), 65 frames
+Results (2026-11-30), with the loopback jumper: TX and RX bit clocks 12.288 MHz, 1500 blocks/s. All 480287 frames in 10 s came back right (each slot on its own channel, in order), 65 frames
 (1.35 ms: two blocks and a frame) after they were sent. One SAI FIFO error at start (the TX FIFO is empty
 before the first DMA request).
 
 With the PCM3168 board (2026-11-30): the codec answers at 0x45 and its registers read back as set
-(0x40-0x42: c1 06 00, 0x50-0x51: 01 06). 1500 blocks/s, no DMA restarts, callback ~5 us. Inputs with nothing
+(0x40-0x42: c1 06 00, 0x50-0x51: 01 06). 1500 blocks/s, callback ~5 us. Inputs with nothing
 connected peak at -56 to -78 dBFS. Checked by ear: the sines play on outputs 7 and 8, and inputs pass through
 to outputs.
+
+Overruns (with the codec): +550 us per block (a 555 us callback, 83% of a block) gives no errors. 2 ms once: 1
+late block, 5 SAI FIFO errors, then clean. +800 us every block for a second: 616 late blocks and 1229 SAI errors
+in that second, then clean from the next second (1500 blocks/s, no errors). Whether each input slot still
+lands on its own channel after an overrun isn't checked yet (that needs the loopback jumper).
+
+
+## Live results (2026-11-30)
+
+Each patch played live on the codec for 10 s, `PLAYER_PATCHES="Karpeggiator;Oscillator Wash;Thunderbanshee;Wooden Groove"`.
+Load = time in the audio interrupt / block time (667 us), average and maximum over the 10 s. Every run: 1500
+blocks/s, no late blocks, no SAI FIFO errors.
+
+| Image | Karpeggiator | Oscillator Wash | Thunderbanshee | Wooden Groove |
+|---|---|---|---|---|
+| 1 core | 60.0 / 63.4% | 26.5 / 27.5% | 31.8 / 35.9% | 33.5 / 36.6% |
+| 2 cores, SGI | 38.9 / 41.9% | 25.5 / 25.7% | 27.7 / 31.4% | 26.8 / 29.2% |
+| 3 cores, SGI | 27.8 / 30.9% | 21.5 / 22.4% | 29.5 / 33.0% | 21.1 / 23.6% |
+| 4 cores, SGI | 24.0 / 26.2% | 21.9 / 23.2% | 28.4 / 31.7% | 21.2 / 24.4% |
+| 2 cores, poll | 33.4 / 36.4% | 21.9 / 22.5% | 25.1 / 28.9% | 21.9 / 25.4% |
+| 3 cores, poll | 25.1 / 27.6% | 14.9 / 16.0% | 25.7 / 29.9% | 16.4 / 18.9% |
+| 4 cores, poll | 21.3 / 24.0% | 16.9 / 18.7% | 25.4 / 29.9% | 16.4 / 18.5% |
+
+The audio test shows the callback can take at least 83% of a block (555 us) without errors.
+
+One run of the 1-core image crashed while loading the third patch (an undefined-instruction exception in module
+code, `rack::dsp::TBiquadFilter::setParameters` from a module's `onSampleRateChange`), and the next run, of the
+2-core SGI image, hung after starting the first patch. Neither happened again in 10 more runs of those images.
+Not explained yet.

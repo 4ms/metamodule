@@ -87,6 +87,14 @@ uint32_t set_cpu_clock(uint32_t MHz, uint32_t vdd_arm_mV) {
 	return measure_cpu_MHz();
 }
 
+bool set_ddr_self_refresh(bool enable) {
+	// DDRC PWRCTL: bit 0 = selfref_en (a dynamic field: can be changed while the DDR is in use)
+	auto pwrctl = reinterpret_cast<volatile uint32_t *>(0x3d400030);
+	bool was = *pwrctl & 1;
+	*pwrctl = enable ? (*pwrctl | 1) : (*pwrctl & ~1u);
+	return was;
+}
+
 int64_t start_core(uint32_t core, void (*entry)(uint64_t), uint64_t context) {
 	aux_entry = entry;
 	return SecondaryCore::start(core, aux_core_startup, context);
