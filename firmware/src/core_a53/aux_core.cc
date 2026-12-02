@@ -26,6 +26,9 @@
 #include "drivers/display_mix.hh"
 #include "drivers/lcdif.hh"
 #include "drivers/mipi_dsim.hh"
+#ifdef PROX_GPU_TEST
+#include "gpu/gpu_test.hh"
+#endif
 #include "lvgl_display.hh"
 #include "static_buffers.hh"
 #include "ui.hh"
@@ -90,6 +93,14 @@ void start_display() {
 
 void run_aux_core(AuxCoreObjects const &objects) {
 	start_display();
+
+#ifdef PROX_GPU_TEST
+	// The GPU draws in the rows above and below the GUI (which is in the middle of the screen)
+	run_gpu_tests(StaticBuffers::framebuffer.data(),
+				  ScreenBufferConf::width,
+				  ScreenBufferConf::height,
+				  (ScreenBufferConf::height - ScreenBufferConf::viewHeight) / 2);
+#endif
 
 	LvglDisplay lvgl_display;
 	lvgl_display.init(StaticBuffers::framebuffer, StaticBuffers::lvgl_draw_buffer);

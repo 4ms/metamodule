@@ -261,6 +261,24 @@ target_compile_definitions(a53_core PUBLIC CPPUTIL_STATIC_STRING_USE_STD_STRING 
 target_compile_definitions(a53_core PUBLIC MDRIVLIB_SMP_NUM_CORES=3 MDRIVLIB_SMP_AUX_CORES=0b1100 MDRIVLIB_SMP_POLL)
 # Plugins are AArch64 ELF64 shared objects (src/dynload/elf_process/elf_types.hh): MP2's .mm2plugin files
 target_compile_definitions(a53_core PUBLIC METAMODULE_ELF64)
+
+# GPU bring-up: the etna library (lib/etna, from stm32mp2-baremetal) and its tests, run by core 1 before the GUI
+# (src/core_a53/gpu/gpu_test.cc). The GPU draws in the framebuffer, outside the GUI's area.
+option(PROX_GPU_TEST "Run the GPU tests at startup" OFF)
+if(PROX_GPU_TEST)
+  target_sources(
+    a53_core
+    PRIVATE lib/etna/etna.cc
+            lib/etna/etna_compute.cc
+            lib/etna/etna_3d.cc
+            lib/etna/etna_3d_tests.cc
+            lib/etna/gpu_mmuv2.cc
+            src/core_a53/gpu/etna_port.cc
+            src/core_a53/gpu/gpu_test.cc
+  )
+  target_include_directories(a53_core PRIVATE lib/etna src/core_a53/gpu)
+  target_compile_definitions(a53_core PRIVATE PROX_GPU_TEST)
+endif()
 set_source_files_properties(
   src/core_a53/m7_firmware.S PROPERTIES COMPILE_DEFINITIONS "M7_FIRMWARE_BIN=\"${M7_BIN}\"" OBJECT_DEPENDS ${M7_BIN}
 )
