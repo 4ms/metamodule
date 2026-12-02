@@ -37,9 +37,11 @@ class UsbManager {
 	UsbHostManager usb_host;
 	UsbDeviceManager usb_device;
 
+#ifdef PROX_EVK
 	mdrivlib::I2CPeriph tcpc_i2c{usb_tcpc_i2c_conf};
 	// (VBUS counts if either the port controller or the PHY sees it)
 	TCPC tcpc{tcpc_i2c, UsbTcpcDevAddr, [] { return mdrivlib::UsbOtg1::vbus_valid(); }};
+#endif
 	bool found_tcpc = false;
 
 	ConnectedState state = ConnectedState::None;
@@ -62,12 +64,17 @@ public:
 		// The controller's (and PHY's) registers can't be read until its clocks are on
 		mdrivlib::UsbOtg1::init_clocks();
 
+#ifdef PROX_EVK
 		found_tcpc = tcpc.init();
 		tcpc.set_debug(LOG_LEVEL >= 4); // (DEBUG: see M7_LOG_LEVEL)
 		if (found_tcpc)
 			printf("M7: USB-C port controller %04x:%04x\n", tcpc.get_vendor_id(), tcpc.get_product_id());
 		else
 			printf("M7: USB-C port controller not found: device only, while VBUS is present\n");
+#else
+		// TODO(p1): the FUSB302 (MP1's UsbManager)
+		printf("M7: USB: no USB-C controller support yet: device only, while VBUS is present\n");
+#endif
 
 		usb_host.init();
 
@@ -116,6 +123,13 @@ public:
 		if (state == ConnectedState::None)
 			start_polling_for_role();
 	}
+
+#ifdef PROX_EVK
+	// I2C2: the EVK's HDMI bridge shares it (core_m7/main.cc)
+	mdrivlib::I2CPeriph &i2c() {
+		return tcpc_i2c;
+	}
+#endif
 
 	MidiHost &get_midi_host() {
 		return usb_host.get_midi_host();
@@ -176,8 +190,12 @@ public:
 
 private:
 	ConnectedState poll_tcpc() {
+#ifdef PROX_EVK
 		tcpc.process();
 		return tcpc.get_state();
+#else
+		return poll_vbus();
+#endif
 	}
 
 	ConnectedState poll_vbus() {
@@ -231,6 +249,7 @@ private:
 		if (!found_tcpc)
 			return;
 
+#ifdef PROX_EVK
 		switch (role_mode) {
 			case UsbRoleMode::ForceHost:
 				printf("M7: USB: host only (source)\n");
@@ -245,6 +264,7 @@ private:
 				tcpc.start(TCPC::Policy::DualRole);
 				break;
 		}
+#endif
 	}
 };
 } // namespace MetaModule

@@ -138,9 +138,25 @@ int main() {
 
 	bool sd_was_mounted = sd.is_mounted();
 
+#ifdef PROX_EVK
+	bool hdmi_bridge_synced = false;
+#endif
+
 	while (true) {
 		sd.process();
 		storage.process();
+
+#ifdef PROX_EVK
+		// Once the A53s have the DSI stream running: restart the HDMI bridge's timing generator, so its line timing
+		// starts in step with the stream. (Reset before the DSI clock runs, it came up with lines shifted on some
+		// boots.)
+		if (!hdmi_bridge_synced && index.display_started) {
+			hdmi_bridge_synced = true;
+			mdrivlib::Adv7535 bridge{usb.i2c()};
+			printf("M7: HDMI bridge: timing generator restart %s\n",
+				   bridge.restart_timing_generator() ? "OK" : "FAILED");
+		}
+#endif
 
 		usb.process();
 		auto ds_result = device_settings.process();
