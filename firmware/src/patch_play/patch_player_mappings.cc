@@ -1,3 +1,4 @@
+#include "patch_play/knobset_removal.hh"
 #include "patch_play/patch_player.hh"
 
 namespace MetaModule
@@ -63,6 +64,25 @@ void PatchPlayer::remove_mapped_knob(uint32_t knobset_id, const MappedKnob &map)
 			uncache_knob_mapping(knobset_id, map);
 		}
 	}
+}
+
+void PatchPlayer::remove_empty_knob_set(uint32_t knobset_id) {
+	if (!remove_empty_knobset(pd, knobset_id))
+		return;
+
+	// The knob sets after the removed one move down by one
+	if (knobset_id < knob_maps.size()) {
+		std::move(knob_maps.begin() + knobset_id + 1, knob_maps.end(), knob_maps.begin() + knobset_id);
+		for (auto &knob : knob_maps.back())
+			knob.clear();
+	}
+
+	auto removed_active_knob_set = (active_knob_set == knobset_id);
+
+	active_knob_set = knobset_idx_after_removal(active_knob_set, knobset_id, pd.knob_sets.size());
+
+	if (removed_active_knob_set)
+		catchup_manager.reset(modules, knob_maps[active_knob_set]);
 }
 
 void PatchPlayer::add_midi_mapped_knob(const MappedKnob &map) {
