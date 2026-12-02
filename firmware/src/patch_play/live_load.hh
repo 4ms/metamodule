@@ -8,10 +8,12 @@
 namespace MetaModule
 {
 
-// Tabulates and smooths live CPU load measurements from both cores and makes it available to the GUI
+// Tabulates and smooths live CPU load measurements from all the cores playing the patch, and makes them available to
+// the GUI. Core 1 is the audio core (it calls finish_block()); the others are the aux cores (1 on MP1 and MP2, 2 on
+// prox), which tally their own modules and cables.
 class LiveLoadMeter {
 public:
-	static constexpr unsigned MaxCores = 2;
+	static constexpr unsigned MaxCores = 4;
 	static constexpr unsigned MaxModules = MAX_MODULES_IN_PATCH;
 
 	// All loads are percent of the audio block period, in tenths of a percent
@@ -20,11 +22,10 @@ public:
 		uint16_t overhead;
 		uint16_t mappings;
 		uint16_t sync;
-		uint16_t cables;
-		std::array<uint16_t, MaxCores> core_modules;
+		std::array<uint16_t, MaxCores> core_modules; // each core's modules
+		std::array<uint16_t, MaxCores> core_cables;	 // each core's cable processing (parallel work)
 		uint16_t midi;
-		uint16_t sync2;		   // Core 1 waiting at the second join (for Core 2's cables)
-		uint16_t core2_cables; // Core 2's cable processing (parallel work, not Core 1 time)
+		uint16_t sync2; // Core 1 waiting at the second join (for the other cores' cables)
 		std::array<uint16_t, MaxModules> modules;
 		bool valid;
 	};
@@ -91,9 +92,6 @@ public:
 		block_ticks_total.fetch_add(block_ticks, std::memory_order_relaxed);
 		blocks_total.fetch_add(1, std::memory_order_relaxed);
 
-		auto core2_total = core2_module_ticks.load(std::memory_order_relaxed);
-		auto core2_cables_now = core2_cable_ticks.load(std::memory_order_relaxed);
-
 		std::array<uint32_t, NumCategories> ticks{
 			sat_sub(update_patch_ticks,
 					core1_module_ticks + sync_ticks + core1_cable_ticks + midi_pulse_ticks + sync2_ticks) +
@@ -102,13 +100,20 @@ public:
 			sync_ticks,														   // Sync
 			core1_cable_ticks,												   // Cables
 			core1_module_ticks,
-			core2_total - last_core2_total,
 			midi_pulse_ticks + midi_stream_ticks, // MIDI
 			sync2_ticks,
-			core2_cables_now - last_core2_cables,
 		};
-		last_core2_total = core2_total;
-		last_core2_cables = core2_cables_now;
+
+		// The aux cores' free-running totals: this block's share
+		std::array<uint32_t, MaxCores> aux_modules{}, aux_cables{};
+		for (auto core = 1u; core < MaxCores; core++) {
+			auto modules_now = aux_module_ticks[core].load(std::memory_order_relaxed);
+			auto cables_now = aux_cable_ticks[core].load(std::memory_order_relaxed);
+			aux_modules[core] = modules_now - last_aux_modules[core];
+			aux_cables[core] = cables_now - last_aux_cables[core];
+			last_aux_modules[core] = modules_now;
+			last_aux_cables[core] = cables_now;
+		}
 
 		frame_loop_ticks = 0;
 		update_patch_ticks = 0;
@@ -119,23 +124,29 @@ public:
 		midi_stream_ticks = 0;
 		sync2_ticks = 0;
 
-		for (auto i = 0u; i < NumCategories; i++) {
-			float frac = (float)ticks[i] / (float)period_ticks;
-			lpf[i] = published.valid ? lpf[i] + (frac - lpf[i]) * Alpha : frac;
-		}
+		auto smooth = [&](float &lpf_val, uint32_t t) {
+			float frac = (float)t / (float)period_ticks;
+			lpf_val = published.valid ? lpf_val + (frac - lpf_val) * Alpha : frac;
+			return to_tenths(lpf_val);
+		};
 
 		Loads new_loads{
-			.overhead = to_tenths(lpf[0]),
-			.mappings = to_tenths(lpf[1]),
-			.sync = to_tenths(lpf[2]),
-			.cables = to_tenths(lpf[3]),
-			.core_modules = {to_tenths(lpf[4]), to_tenths(lpf[5])},
-			.midi = to_tenths(lpf[6]),
-			.sync2 = to_tenths(lpf[7]),
-			.core2_cables = to_tenths(lpf[8]),
+			.overhead = smooth(lpf[0], ticks[0]),
+			.mappings = smooth(lpf[1], ticks[1]),
+			.sync = smooth(lpf[2], ticks[2]),
+			.core_modules = {},
+			.core_cables = {},
+			.midi = smooth(lpf[5], ticks[5]),
+			.sync2 = smooth(lpf[6], ticks[6]),
 			.modules = {},
 			.valid = true,
 		};
+		new_loads.core_cables[0] = smooth(lpf[3], ticks[3]);
+		new_loads.core_modules[0] = smooth(lpf[4], ticks[4]);
+		for (auto core = 1u; core < MaxCores; core++) {
+			new_loads.core_modules[core] = smooth(aux_modules_lpf[core], aux_modules[core]);
+			new_loads.core_cables[core] = smooth(aux_cables_lpf[core], aux_cables[core]);
+		}
 
 		// Per-module loads
 		if (detailed()) {
@@ -170,8 +181,10 @@ public:
 		midi_pulse_ticks = 0;
 		midi_stream_ticks = 0;
 		sync2_ticks = 0;
-		last_core2_total = core2_module_ticks.load(std::memory_order_relaxed);
-		last_core2_cables = core2_cable_ticks.load(std::memory_order_relaxed);
+		for (auto core = 1u; core < MaxCores; core++) {
+			last_aux_modules[core] = aux_module_ticks[core].load(std::memory_order_relaxed);
+			last_aux_cables[core] = aux_cable_ticks[core].load(std::memory_order_relaxed);
+		}
 
 		for (auto i = 0u; i < MaxModules; i++)
 			last_module_totals[i] = module_ticks_total[i].load(std::memory_order_relaxed);
@@ -180,6 +193,8 @@ public:
 	void reset() {
 		discard_block();
 		lpf.fill(0.f);
+		aux_modules_lpf.fill(0.f);
+		aux_cables_lpf.fill(0.f);
 		module_lpf.fill(0.f);
 		published = Loads{};
 	}
@@ -189,14 +204,25 @@ public:
 		overruns_total.fetch_add(1, std::memory_order_relaxed);
 	}
 
-	// -- AuxPlayer (Core 2) --
+	// -- The aux cores (core: 1 .. MaxCores-1), for their own modules and cables --
 
+	void tally_aux_modules(unsigned core, uint32_t module_ticks) {
+		if (core > 0 && core < MaxCores)
+			aux_module_ticks[core].fetch_add(module_ticks, std::memory_order_relaxed);
+	}
+
+	void tally_aux_cables(unsigned core, uint32_t cable_ticks) {
+		if (core > 0 && core < MaxCores)
+			aux_cable_ticks[core].fetch_add(cable_ticks, std::memory_order_relaxed);
+	}
+
+	// MP1's and MP2's AuxPlayer (Core 2: the one aux core)
 	void tally_core2_modules(uint32_t module_ticks) {
-		core2_module_ticks.fetch_add(module_ticks, std::memory_order_relaxed);
+		tally_aux_modules(1, module_ticks);
 	}
 
 	void tally_core2_cables(uint32_t cable_ticks) {
-		core2_cable_ticks.fetch_add(cable_ticks, std::memory_order_relaxed);
+		tally_aux_cables(1, cable_ticks);
 	}
 
 	// -- GUI --
@@ -221,7 +247,8 @@ public:
 	}
 
 private:
-	static constexpr unsigned NumCategories = 9;
+	// Overhead, Mappings, Sync, Core 1's cables, Core 1's modules, MIDI, Sync2
+	static constexpr unsigned NumCategories = 7;
 	static constexpr float Alpha = 0.05f;
 
 	static uint32_t sat_sub(uint32_t a, uint32_t b) {
@@ -244,11 +271,13 @@ private:
 	std::atomic<bool> detailed_{false};
 	std::atomic<uint32_t> module_seed_blocks{0};
 
-	std::atomic<uint32_t> core2_module_ticks{0};
-	uint32_t last_core2_total = 0;
-
-	std::atomic<uint32_t> core2_cable_ticks{0};
-	uint32_t last_core2_cables = 0;
+	// Index: the aux core (1..MaxCores-1)
+	std::array<std::atomic<uint32_t>, MaxCores> aux_module_ticks{};
+	std::array<std::atomic<uint32_t>, MaxCores> aux_cable_ticks{};
+	std::array<uint32_t, MaxCores> last_aux_modules{};
+	std::array<uint32_t, MaxCores> last_aux_cables{};
+	std::array<float, MaxCores> aux_modules_lpf{};
+	std::array<float, MaxCores> aux_cables_lpf{};
 
 	std::atomic<uint32_t> block_ticks_total{0};
 	std::atomic<uint32_t> blocks_total{0};

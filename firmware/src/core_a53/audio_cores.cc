@@ -35,7 +35,6 @@ void play_modules() {
 	auto &p = *player;
 	mdrivlib::CycleCounter time;
 
-	// The load measurement's "core 2" numbers are aux core 1's (MP1 has one aux core)
 	uint32_t module_ticks = 0;
 	if (p.live_load.detailed()) {
 		// Chained per-module timing, as AuxPlayer's
@@ -58,10 +57,8 @@ void play_modules() {
 	p.process_outputs_samecore<Aux>();
 	auto cable_ticks = time.stop_simple_measurement();
 
-	if constexpr (Aux == 1) {
-		p.live_load.tally_core2_modules(module_ticks);
-		p.live_load.tally_core2_cables(cable_ticks);
-	}
+	p.live_load.tally_aux_modules(Aux, module_ticks);
+	p.live_load.tally_aux_cables(Aux, cable_ticks);
 }
 
 template<unsigned Aux>
@@ -71,8 +68,7 @@ void process_cables() {
 	time.start_simple_measurement();
 	p.process_outputs_diffcore<Aux>();
 	p.process_summed_inputs<Aux>();
-	if constexpr (Aux == 1)
-		p.live_load.tally_core2_cables(time.stop_simple_measurement());
+	p.live_load.tally_aux_cables(Aux, time.stop_simple_measurement());
 }
 
 template<unsigned Aux>

@@ -267,7 +267,7 @@ private:
 		if (info_cables_core >= 0) {
 			bool playing = patch_playloader.is_view_patch_playing();
 			if (playing && live.valid) {
-				auto tenths = info_cables_core == 0 ? live.cables : live.core2_cables;
+				auto tenths = (unsigned)info_cables_core < live.core_cables.size() ? live.core_cables[info_cables_core] : 0u;
 				lv_label_set_text_fmt(module_load_label, "%u.%u%%", tenths / 10u, tenths % 10u);
 			} else {
 				lv_label_set_text(module_load_label, "");
@@ -422,9 +422,8 @@ private:
 		};
 
 		std::array<uint32_t, NumCores> cable_ppm{};
-		cable_ppm[0] = live.cables * 1000u;
-		if constexpr (NumCores > 1)
-			cable_ppm[1] = live.core2_cables * 1000u;
+		for (auto core = 0u; core < NumCores && core < live.core_cables.size(); core++)
+			cable_ppm[core] = live.core_cables[core] * 1000u;
 
 		// Each core's modules + cables: this is the part the cores run in parallel
 		std::array<uint32_t, NumCores> core_ppm{};
