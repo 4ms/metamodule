@@ -92,25 +92,25 @@ int main() {
 	while (true) {
 		console_drain.process();
 
-		if (patch_playloader.is_playing()) {
-			peak_load = std::max<unsigned>(peak_load, StaticBuffers::param_blocks[0].metaparams.audio_load);
-			peak_load = std::max<unsigned>(peak_load, StaticBuffers::param_blocks[1].metaparams.audio_load);
+		// if (patch_playloader.is_playing()) {
+		// 	peak_load = std::max<unsigned>(peak_load, StaticBuffers::param_blocks[0].metaparams.audio_load);
+		// 	peak_load = std::max<unsigned>(peak_load, StaticBuffers::param_blocks[1].metaparams.audio_load);
 
-			if (HAL_GetTick() - last_report_tm >= LoadReportMs) {
-				last_report_tm = HAL_GetTick();
-				auto load = StaticBuffers::param_blocks[0].metaparams.audio_load;
-				// (Core 1 can change the patch meanwhile: the name might be stale)
-				auto *patch = open_patches_manager.get_playing_patch();
-				printf("Playing \"%s\": load %u%% (peak %u%%)\n",
-					   patch ? patch->patch_name.c_str() : "?",
-					   unsigned(load),
-					   peak_load);
-				peak_load = 0;
-			}
-		} else {
-			last_report_tm = HAL_GetTick();
-			peak_load = 0;
-		}
+		// 	if (HAL_GetTick() - last_report_tm >= LoadReportMs) {
+		// 		last_report_tm = HAL_GetTick();
+		// 		auto load = StaticBuffers::param_blocks[0].metaparams.audio_load;
+		// 		// (Core 1 can change the patch meanwhile: the name might be stale)
+		// 		auto *patch = open_patches_manager.get_playing_patch();
+		// 		printf("Playing \"%s\": load %u%% (peak %u%%)\n",
+		// 			   patch ? patch->patch_name.c_str() : "?",
+		// 			   unsigned(load),
+		// 			   peak_load);
+		// 		peak_load = 0;
+		// 	}
+		// } else {
+		// 	last_report_tm = HAL_GetTick();
+		// 	peak_load = 0;
+		// }
 
 		audio.handle_overruns();
 
