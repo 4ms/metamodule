@@ -18,6 +18,8 @@
 // Next: the panel's controls (as MP2's PanelControls).
 
 #include "console.hh"
+#include "conf/screen_conf.hh"
+#include "drivers/adv7535.hh"
 #include "console/uart_log.hh"
 #include "core_intercom/shared_index.hh"
 #include "core_intercom/shared_memory.hh"
@@ -75,6 +77,27 @@ int main() {
 	std::array<ConcurrentBuffer *, NumConsoleBuffers> console_buffer_ptrs{
 		&console_buffers[0], &console_buffers[1], &console_buffers[2]};
 	UartLog::use_buffer(console_buffer_ptrs[2]);
+
+#ifdef PROX_EVK
+	//
+	// Display: the EVK's DSI to HDMI adapter's bridge (ADV7535), on I2C2, which the USB-C port controller shares (so
+	// before USB starts). The A53s run the rest of the display (core_a53/aux_core.cc).
+	//
+	{
+		mdrivlib::I2CPeriph i2c{usb_tcpc_i2c_conf};
+		mdrivlib::Adv7535 bridge{i2c};
+		if (!bridge.probe()) {
+			printf("M7: HDMI bridge (ADV7535) not found on I2C2\n");
+		} else {
+			bool ok = bridge.init(ScreenTiming, DsiLanes);
+			printf("M7: HDMI bridge: rev %02x, chip id %04x, monitor %s, init %s\n",
+				   bridge.get_revision(),
+				   bridge.get_chip_id(),
+				   bridge.hpd() ? "connected" : "not connected",
+				   ok ? "OK" : "FAILED");
+		}
+	}
+#endif
 
 	//
 	// USB

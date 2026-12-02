@@ -22,6 +22,10 @@
 #include "internal_interface/plugin_app_if_internal.hh"
 #include "internal_interface/plugin_app_interface.hh"
 #include "internal_plugin_manager.hh"
+#include "conf/screen_conf.hh"
+#include "drivers/display_mix.hh"
+#include "drivers/lcdif.hh"
+#include "drivers/mipi_dsim.hh"
 #include "lvgl_display.hh"
 #include "static_buffers.hh"
 #include "ui.hh"
@@ -48,10 +52,40 @@ constexpr bool smp_enabled() {
 	return true;
 }
 
-// TODO: the i.MX8MN's display (LCDIF + MIPI DSI, see conf/screen_conf.hh). Until then the GUI renders into the
-// framebuffer and nothing shows it.
+// The display: the LCDIF scans the framebuffer out to the MIPI DSI host (conf/screen_conf.hh). On the EVK, an HDMI
+// monitor through the DSI to HDMI adapter, whose bridge the M7 sets up. TODO(p1): the panel (its timing and init).
 void start_display() {
 	StaticBuffers::framebuffer.fill(0xFF000000);
+	mdrivlib::SystemCache::clean_dcache_by_range(StaticBuffers::framebuffer.data(),
+												 StaticBuffers::framebuffer.size() * sizeof(uint32_t));
+
+#ifdef PROX_EVK
+	const auto &timing = ScreenTiming;
+	printf("Display: %ux%u, %u.%03u MHz, %u DSI lanes\n",
+		   unsigned(timing.hactive),
+		   unsigned(timing.vactive),
+		   unsigned(timing.pixel_clock_hz / 1'000'000),
+		   unsigned(timing.pixel_clock_hz / 1'000 % 1'000),
+		   DsiLanes);
+
+	if (!mdrivlib::DisplayMix::init(timing.pixel_clock_hz)) {
+		printf("Display: power and clocks FAILED\n");
+		return;
+	}
+
+	mdrivlib::Lcdif::init(reinterpret_cast<uintptr_t>(StaticBuffers::framebuffer.data()), timing);
+
+	if (!mdrivlib::MipiDsim::init(timing, DsiLanes)) {
+		printf("Display: MIPI DSI FAILED\n");
+		return;
+	}
+	auto s = mdrivlib::MipiDsim::status();
+	printf("Display: running. DSI %u kHz/lane (PMS %05x), STATUS %08x, LCDIF %s\n",
+		   unsigned(mdrivlib::MipiDsim::get_bit_clk_khz()),
+		   unsigned(mdrivlib::MipiDsim::get_pms()),
+		   unsigned(s.raw),
+		   mdrivlib::Lcdif::is_running() ? "running" : "stopped");
+#endif
 }
 
 void run_aux_core(AuxCoreObjects const &objects) {

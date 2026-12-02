@@ -30,8 +30,11 @@ public:
 	static constexpr uint32_t ViewHeight = ScreenBufferConf::viewHeight;
 	static constexpr uint32_t OffsetX = ScreenBufferConf::viewOffsetX;
 	static constexpr uint32_t OffsetY = ScreenBufferConf::viewOffsetY;
-	static_assert(ScreenBufferConf::rotation == ScreenBufferConf::CCW90, "flush() only implements CCW90");
-	static_assert(HwWidth == ScreenBufferConf::panelViewHeight && HwHeight == ScreenBufferConf::panelViewWidth);
+	static constexpr bool Rotated = ScreenBufferConf::rotation == ScreenBufferConf::CCW90;
+	static_assert(Rotated || ScreenBufferConf::rotation == ScreenBufferConf::None,
+				  "flush() only implements CCW90 and None");
+	static_assert(Rotated ? (HwWidth == ScreenBufferConf::panelViewHeight && HwHeight == ScreenBufferConf::panelViewWidth) :
+							(HwWidth == ScreenBufferConf::panelViewWidth && HwHeight == ScreenBufferConf::panelViewHeight));
 
 	void init(std::span<HwPixel> framebuffer, std::span<lv_color_t> draw_buffer) {
 		fb_ = framebuffer.data();
@@ -76,8 +79,22 @@ private:
 
 	// Each view column vx is hardware line vx, so the inner loop writes one framebuffer line
 	// sequentially (right to left) while reading a column of the draw buffer.
+	// (Without rotation, e.g. prox on the EVK's HDMI monitor: line by line.)
 	void flush(const lv_area_t *area, const lv_color_t *pixels) {
 		const int32_t area_w = area->x2 - area->x1 + 1;
+
+		if constexpr (!Rotated) {
+			for (int32_t gy = area->y1; gy <= area->y2; gy++) {
+				HwPixel *hw_line = &fb_[(OffsetY + gy) * HwWidth + OffsetX];
+				const lv_color_t *src = &pixels[(gy - area->y1) * area_w];
+				for (int32_t gx = area->x1; gx <= area->x2; gx++)
+					hw_line[gx] = lv_color_to32(*src++);
+			}
+			auto first = &fb_[(OffsetY + area->y1) * HwWidth];
+			auto lines = area->y2 - area->y1 + 1;
+			mdrivlib::SystemCache::clean_dcache_by_range(first, lines * HwWidth * sizeof(HwPixel));
+			return;
+		}
 
 		for (int32_t gx = area->x1; gx <= area->x2; gx++) {
 			auto vx = OffsetX + gx;

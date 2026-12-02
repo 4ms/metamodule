@@ -18,6 +18,26 @@
 
 namespace MetaModule
 {
+#ifdef PROX_EVK
+// The EVK: an HDMI monitor, through the DSI to HDMI adapter (ADV7535), at 1920x1080 landscape (conf/screen_conf.hh),
+// without rotation. The GUI (1280x720) is in the middle.
+struct ScreenBufferConf {
+	static constexpr uint32_t width = 1920;
+	static constexpr uint32_t height = 1080;
+
+	enum Rotation { None, CW90, Flip180, CCW90 };
+	static constexpr Rotation rotation = None;
+
+	static constexpr uint32_t panelViewWidth = 1920;
+	static constexpr uint32_t panelViewHeight = 1080;
+
+	static constexpr uint32_t viewWidth = 1280;
+	static constexpr uint32_t viewHeight = 720;
+	static constexpr uint32_t viewOffsetX = (panelViewWidth - viewWidth) / 2;
+	static constexpr uint32_t viewOffsetY = (panelViewHeight - viewHeight) / 2;
+	static_assert(viewWidth <= panelViewWidth && viewHeight <= panelViewHeight);
+};
+#else
 struct ScreenBufferConf {
 	//The width x height as defined by the screen hardware
 	static constexpr uint32_t width = 720;
@@ -38,4 +58,5 @@ struct ScreenBufferConf {
 	static constexpr uint32_t viewOffsetY = (panelViewHeight - viewHeight) / 2;
 	static_assert(viewWidth <= panelViewWidth && viewHeight <= panelViewHeight);
 };
+#endif
 } // namespace MetaModule
