@@ -99,9 +99,12 @@ struct KnobSetViewPage : PageBase {
 		// Set Knobset
 		if (!args.view_knobset_id)
 			return;
-		auto ks_idx = args.view_knobset_id.value();
-		if (ks_idx >= patch->knob_sets.size())
+		if (patch->knob_sets.empty())
 			return;
+		// The knob set we were viewing might have been removed
+		if (args.view_knobset_id.value() >= patch->knob_sets.size())
+			args.view_knobset_id = patch->knob_sets.size() - 1;
+		auto ks_idx = args.view_knobset_id.value();
 		knobset = &patch->knob_sets[ks_idx];
 
 		update_knobset_text_area();

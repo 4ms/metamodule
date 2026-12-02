@@ -134,7 +134,10 @@ void ModuleViewPage::handle_encoder_back_removal() {
 		uint16_t param_id = (uint16_t)current_element->gui_element.idx.param_idx;
 
 		remove_mappings(module_id, param_id, PatchData::MIDIKnobSet);
-		remove_mappings(module_id, param_id, active_knobset);
+
+		// Remove the knob set if that was its last mapping
+		if (remove_mappings(module_id, param_id, active_knobset))
+			module_mods.put(RemoveEmptyKnobSet{.set_id = active_knobset});
 
 	} else if (is_input_jack) {
 		// Remove Input jack mappings
@@ -164,7 +167,8 @@ const DrawnElement *ModuleViewPage::get_highlighted_element() {
 	return nullptr;
 }
 
-void ModuleViewPage::remove_mappings(uint16_t module_id, uint16_t param_id, unsigned target_knobset) {
+bool ModuleViewPage::remove_mappings(uint16_t module_id, uint16_t param_id, unsigned target_knobset) {
+	bool found = false;
 
 	auto *knob_set = (target_knobset == PatchData::MIDIKnobSet) ? &patch->midi_maps.set :
 					 (target_knobset < patch->knob_sets.size()) ? &patch->knob_sets[target_knobset].set :
@@ -174,9 +178,12 @@ void ModuleViewPage::remove_mappings(uint16_t module_id, uint16_t param_id, unsi
 		for (auto const &mapping : *knob_set) {
 			if (mapping.module_id == module_id && mapping.param_id == param_id) {
 				module_mods.put(RemoveMapping{.map = mapping, .set_id = target_knobset});
+				found = true;
 			}
 		}
 	}
+
+	return found;
 }
 
 void ModuleViewPage::perform_knob_assign(uint16_t knob_id, const DrawnElement *element) {
@@ -188,9 +195,11 @@ void ModuleViewPage::perform_knob_assign(uint16_t knob_id, const DrawnElement *e
 
 	// Check to see if the knob is already mapped to this parameter
 	// Ignore it if so
-	for (auto const &mapping : patch->knob_sets[active_knobset].set) {
-		if (mapping.panel_knob_id == knob_id && mapping.module_id == module_id && mapping.param_id == param_id) {
-			return;
+	if (active_knobset < patch->knob_sets.size()) {
+		for (auto const &mapping : patch->knob_sets[active_knobset].set) {
+			if (mapping.panel_knob_id == knob_id && mapping.module_id == module_id && mapping.param_id == param_id) {
+				return;
+			}
 		}
 	}
 

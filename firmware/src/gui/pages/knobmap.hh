@@ -407,10 +407,16 @@ private:
 				page->patch_mod_queue.put(RemoveMapping{.map = page->map, .set_id = page->view_set_idx});
 				page->patches.mark_view_patch_modified();
 
-				if (!page->patch->remove_mapping(page->view_set_idx, page->map))
+				if (!page->patch->remove_mapping(page->view_set_idx, page->map)) {
 					pr_err("Could not delete mapping\n");
-				else
+				} else {
+					// Remove the knob set if that was its last mapping
+					if (page->remove_empty_view_knobset(page->view_set_idx)) {
+						if (page->patch_is_playing(page->args.patch_loc_hash))
+							page->patch_mod_queue.put(RemoveEmptyKnobSet{.set_id = page->view_set_idx});
+					}
 					page->page_list.request_last_page();
+				}
 			},
 			"Are you sure you want to delete this mapping?",
 			"Trash");
