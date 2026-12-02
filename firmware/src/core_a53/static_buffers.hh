@@ -18,10 +18,15 @@
 namespace MetaModule::StaticBuffers
 {
 
-// Display: the framebuffer the LTDC scans out, and LVGL's partial render buffer (1/4 of the GUI,
-// same as MP1)
+// Display: the framebuffer the LCDIF scans out, and LVGL's render buffer: 1/4 of the GUI (same as MP1), or with the
+// GPU's flush, all of it (LVGL's direct mode: lvgl_display.hh)
+#if defined(PROX_GPU_GUI)
+constexpr unsigned LvglDrawBufferPixels = ScreenBufferConf::viewWidth * ScreenBufferConf::viewHeight;
+#else
+constexpr unsigned LvglDrawBufferPixels = ScreenBufferConf::viewWidth * ScreenBufferConf::viewHeight / 4;
+#endif
 extern std::array<uint32_t, ScreenBufferConf::width * ScreenBufferConf::height> framebuffer;
-extern std::array<lv_color_t, ScreenBufferConf::viewWidth * ScreenBufferConf::viewHeight / 4> lvgl_draw_buffer;
+extern std::array<lv_color_t, LvglDrawBufferPixels> lvgl_draw_buffer;
 
 // Patch storage, on the M7 (patch_file/file_storage_proxy.hh): the M7 reads files into
 // raw_patch_data, and writes the patch list and dir entries into storage_list_buffer serialized

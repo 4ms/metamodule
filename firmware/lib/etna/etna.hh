@@ -319,7 +319,14 @@ private:
 
 enum class Format : uint32_t {
 	A8R8G8B8 = VivanteGpu::RS_FORMAT_A8R8G8B8, // 32bpp; more added as needed
+	X8R8G8B8 = VivanteGpu::RS_FORMAT_X8R8G8B8, // 32bpp, no alpha
+	R5G6B5 = VivanteGpu::RS_FORMAT_R5G6B5,	   // 16bpp
 };
+
+constexpr uint32_t bytes_per_pixel(Format f)
+{
+	return f == Format::R5G6B5 ? 2 : 4;
+}
 
 enum BlitFlags : uint32_t {
 	BlitNone = 0,
@@ -407,6 +414,22 @@ void clear(CmdStream &cs, const Bo &dst, uint32_t width, uint32_t height, uint32
 
 // Copy `src` -> `dst` (same size, linear) with optional per-pixel transform
 // (R<->B swap, flip), including the completion trailer.
+// Copy a width x height rectangle between two linear surfaces, each with its own byte offset, stride (bytes) and
+// format: the RS converts between formats on the way (e.g. R5G6B5 -> A8R8G8B8). The RS works in 4x4 pixel blocks:
+// keep width a multiple of 16 and height a multiple of 4, and the offsets aligned to them.
+void blit_rect(CmdStream &cs,
+			   const Bo &dst,
+			   uint32_t dst_offset,
+			   uint32_t dst_stride,
+			   Format dst_fmt,
+			   const Bo &src,
+			   uint32_t src_offset,
+			   uint32_t src_stride,
+			   Format src_fmt,
+			   uint32_t width,
+			   uint32_t height,
+			   uint32_t flags = BlitNone);
+
 void blit(CmdStream &cs,
 		  const Bo &dst,
 		  const Bo &src,

@@ -201,6 +201,8 @@ constexpr uint32_t RS_PIPE_DEST_ADDR0 = 0x16E0;
 constexpr uint32_t RS_PIPE_OFFSET0 = 0x1700; // x | y << 16
 constexpr uint32_t RS_PIPE_OFFSET1 = 0x1704;
 
+constexpr uint32_t RS_FORMAT_R5G6B5 = 4;
+constexpr uint32_t RS_FORMAT_X8R8G8B8 = 5;
 constexpr uint32_t RS_FORMAT_A8R8G8B8 = 6;
 constexpr uint32_t RS_CLEAR_CONTROL_ENABLED1 = 1 << 16;
 constexpr uint32_t RS_KICK = 0xBEEBBEEB;

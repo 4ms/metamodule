@@ -16,6 +16,9 @@ STM32MP25's GC8000 Nano Ultra VIP (rev 0x6205). License: see `LICENSE` (MIT, wit
   clocks (`port::power_up()`, in place of the STM32MP25's VDDGPU/PLL3/RCC/RIF bring-up), the buffer pool, the
   command ring (non-cacheable), the IRQ, whether to use the GPU MMU and which DDR it maps.
 - `gpu_io.hh` takes the register base from the port.
+- `blit_rect()`: an RS blit between rectangles of two surfaces with their own offsets, strides and formats (e.g.
+  R5G6B5 to A8R8G8B8: prox's GUI flush). `Format` has R5G6B5 and X8R8G8B8.
+- `Gpu::init()` prints the feature words, and the MMU is optional (`port::UseMmu`).
 - Not here: the STM32MP25-only parts (PMIC, DDR performance monitor, clock sweeps) and the example's `main.cc` (prox's
   tests are `src/core_a53/gpu/gpu_test.cc`).
 

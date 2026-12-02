@@ -23,9 +23,13 @@
 #include "internal_interface/plugin_app_interface.hh"
 #include "internal_plugin_manager.hh"
 #include "conf/screen_conf.hh"
+#include "core_intercom/shared_index.hh"
 #include "drivers/display_mix.hh"
 #include "drivers/lcdif.hh"
 #include "drivers/mipi_dsim.hh"
+#if defined(PROX_GPU)
+#include "gpu/gpu.hh"
+#endif
 #ifdef PROX_GPU_TEST
 #include "gpu/gpu_test.hh"
 #endif
@@ -82,12 +86,21 @@ void start_display() {
 		printf("Display: MIPI DSI FAILED\n");
 		return;
 	}
+	// The M7 restarts the HDMI bridge's timing generator now that the DSI stream runs (core_m7/main.cc)
+	shared_index().display_started = 1;
+
 	auto s = mdrivlib::MipiDsim::status();
 	printf("Display: running. DSI %u kHz/lane (PMS %05x), STATUS %08x, LCDIF %s\n",
 		   unsigned(mdrivlib::MipiDsim::get_bit_clk_khz()),
 		   unsigned(mdrivlib::MipiDsim::get_pms()),
 		   unsigned(s.raw),
 		   mdrivlib::Lcdif::is_running() ? "running" : "stopped");
+#endif
+
+#if defined(PROX_GPU)
+	// The GPU: the GUI's flush (lvgl_display.hh) and the tests use it
+	if (!init_gpu())
+		printf("GPU: bring-up FAILED\n");
 #endif
 }
 

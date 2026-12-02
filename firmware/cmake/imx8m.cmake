@@ -262,21 +262,30 @@ target_compile_definitions(a53_core PUBLIC MDRIVLIB_SMP_NUM_CORES=3 MDRIVLIB_SMP
 # Plugins are AArch64 ELF64 shared objects (src/dynload/elf_process/elf_types.hh): MP2's .mm2plugin files
 target_compile_definitions(a53_core PUBLIC METAMODULE_ELF64)
 
-# GPU bring-up: the etna library (lib/etna, from stm32mp2-baremetal) and its tests, run by core 1 before the GUI
-# (src/core_a53/gpu/gpu_test.cc). The GPU draws in the framebuffer, outside the GUI's area.
+# The GPU (src/core_a53/gpu): the etna library (lib/etna, from stm32mp2-baremetal), on the GC7000UL.
+#   PROX_GPU_GUI: the GUI's flush on the GPU (LVGL direct mode; the GPU copies and converts each area to the framebuffer)
+#   PROX_GPU_TEST: the GPU tests, run by core 1 before the GUI (they draw in the framebuffer, outside the GUI's area)
+option(PROX_GPU_GUI "The GUI's flush on the GPU" OFF)
 option(PROX_GPU_TEST "Run the GPU tests at startup" OFF)
-if(PROX_GPU_TEST)
+if(PROX_GPU_GUI OR PROX_GPU_TEST)
   target_sources(
     a53_core
     PRIVATE lib/etna/etna.cc
             lib/etna/etna_compute.cc
             lib/etna/etna_3d.cc
-            lib/etna/etna_3d_tests.cc
             lib/etna/gpu_mmuv2.cc
             src/core_a53/gpu/etna_port.cc
-            src/core_a53/gpu/gpu_test.cc
+            src/core_a53/gpu/gpu.cc
   )
   target_include_directories(a53_core PRIVATE lib/etna src/core_a53/gpu)
+  target_compile_definitions(a53_core PRIVATE PROX_GPU)
+endif()
+if(PROX_GPU_GUI)
+  target_sources(a53_core PRIVATE src/core_a53/gpu/gpu_flush.cc)
+  target_compile_definitions(a53_core PRIVATE PROX_GPU_GUI)
+endif()
+if(PROX_GPU_TEST)
+  target_sources(a53_core PRIVATE lib/etna/etna_3d_tests.cc src/core_a53/gpu/gpu_test.cc)
   target_compile_definitions(a53_core PRIVATE PROX_GPU_TEST)
 endif()
 set_source_files_properties(

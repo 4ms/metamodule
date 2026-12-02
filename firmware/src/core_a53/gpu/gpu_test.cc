@@ -3,6 +3,7 @@
 // GUI's area, so they stay on the screen. Built with PROX_GPU_TEST (cmake/imx8m.cmake), run by core 1 before the GUI.
 
 #include "gpu_test.hh"
+#include "gpu.hh"
 #include "etna.hh"
 #include "etna_3d_tests.hh"
 #include "etna_port.hh"
@@ -342,8 +343,12 @@ bool run_gpu_tests(uint32_t *framebuffer, uint32_t width, uint32_t height, uint3
 {
 	print("\nGPU tests (etna, on the GC7000UL)\n");
 
-	static etna::Gpu gpu;
-	bool ok = gpu.init();
+	bool ok = init_gpu();
+	if (!ok) {
+		print("\nGPU tests: FAILED (bring-up)\n");
+		return false;
+	}
+	auto &gpu = *MetaModule::gpu();
 
 	if (ok)
 		ok = test_display(gpu, framebuffer, width, height, band_height);

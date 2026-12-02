@@ -421,6 +421,44 @@ void clear(CmdStream &cs, const Bo &dst, uint32_t width, uint32_t height, uint32
 	emit_pe_drain(cs);
 }
 
+void blit_rect(CmdStream &cs,
+			   const Bo &dst,
+			   uint32_t dst_offset,
+			   uint32_t dst_stride,
+			   Format dst_fmt,
+			   const Bo &src,
+			   uint32_t src_offset,
+			   uint32_t src_stride,
+			   Format src_fmt,
+			   uint32_t width,
+			   uint32_t height,
+			   uint32_t flags)
+{
+	cs.reserve(64);
+	uint32_t config = static_cast<uint32_t>(src_fmt) | (static_cast<uint32_t>(dst_fmt) << 8);
+	if (flags & BlitSwapRB)
+		config |= RS_CONFIG_SWAP_RB;
+	if (flags & BlitFlipY)
+		config |= RS_CONFIG_FLIP;
+
+	cs.set_state(RS_CONFIG, config);
+	cs.set_state(RS_SOURCE_STRIDE, src_stride);
+	cs.set_state(RS_DEST_STRIDE, dst_stride);
+	cs.set_state_reloc(RS_PIPE_SOURCE_ADDR0, {&src, RelocRead, src_offset});
+	cs.set_state_reloc(RS_PIPE_DEST_ADDR0, {&dst, RelocWrite, dst_offset});
+	cs.set_state(RS_PIPE_OFFSET0, 0);
+	cs.set_state(RS_PIPE_OFFSET1, 0);
+	cs.set_state(RS_WINDOW_SIZE, width | (height << 16));
+	cs.set_state(RS_DITHER0, 0xFFFFFFFF);
+	cs.set_state(RS_DITHER1, 0xFFFFFFFF);
+	cs.set_state(RS_CLEAR_CONTROL, 0);
+	cs.set_state(RS_EXTRA_CONFIG, 0);
+	cs.set_state(RS_SINGLE_BUFFER, 1);
+	cs.set_state(RS_KICKER, RS_KICK);
+	cs.set_state(RS_SINGLE_BUFFER, 0);
+	emit_pe_drain(cs);
+}
+
 void blit(CmdStream &cs, const Bo &dst, const Bo &src, uint32_t width, uint32_t height, Format fmt, uint32_t flags)
 {
 	cs.reserve(64);

@@ -16,12 +16,15 @@ uint32_t ring_base() {
 	return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(ring));
 }
 
+// GPU_PLL (1200MHz) / 2 = 600MHz: as Linux runs it on the EVK (the device tree says 400MHz: / 3)
+constexpr uint32_t GpuCoreDiv = 2;
+
 bool power_up() {
-	if (!mdrivlib::GpuMix::init()) {
+	if (!mdrivlib::GpuMix::init(GpuCoreDiv)) {
 		print("etna: GPU power/clocks FAILED\n");
 		return false;
 	}
-	print("etna: GPU core and shader at ", int(mdrivlib::GpuMix::core_clock_hz() / 1'000'000), " MHz\n");
+	print("etna: GPU core and shader at ", int(mdrivlib::GpuMix::core_clock_hz(GpuCoreDiv) / 1'000'000), " MHz\n");
 	return true;
 }
 

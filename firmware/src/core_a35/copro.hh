@@ -49,6 +49,7 @@ inline void start_m33() {
 	index.usb_connection_status = &StaticBuffers::usb_connection_status;
 	index.console_buffers = StaticBuffers::console_buffers.data();
 	index.usb_console_active = 0;
+	index.display_started = 0;
 	index.magic = SharedIndex::ValidMagic;
 
 	if (M33_REGION >= mdrivlib::RISAF::DDRBase) {
