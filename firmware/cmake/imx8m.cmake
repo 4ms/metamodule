@@ -394,3 +394,20 @@ add_custom_command(
   COMMENT "Creating main.bin"
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
 )
+
+# make jflash-imx: build, then reset the EVK and run main.bin over TFTP, whatever it's running (flashing/jflash-imx.py)
+if(TFTP_DIR)
+  add_custom_target(
+    jflash-imx
+    DEPENDS main_a53.elf
+    COMMAND python3 flashing/jflash-imx.py
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+    USES_TERMINAL
+  )
+else()
+  add_custom_target(
+    jflash-imx
+    COMMAND ${CMAKE_COMMAND} -E echo "jflash-imx loads main.bin over TFTP: configure with -DTFTP_DIR=<your TFTP server's directory>"
+    COMMAND ${CMAKE_COMMAND} -E false
+  )
+endif()

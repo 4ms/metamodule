@@ -38,8 +38,12 @@ struct SharedIndex {
 	// prox: the USB console (M7) is sending the console buffers, not the UART drain (A53s): see console_routing.hh.
 	// (On MP2, the M33 does both.)
 	volatile uint32_t usb_console_active;
+
+	// prox: the A53s have the display (LCDIF, DSI host) running. On the EVK, the M7 then restarts the HDMI bridge's
+	// timing generator, so it starts in step with the DSI stream (core_m7/main.cc).
+	volatile uint32_t display_started;
 };
-static_assert(sizeof(SharedIndex) == 32);
+static_assert(sizeof(SharedIndex) == 36);
 
 // The console buffers: for all cores, so the same layout on the A35 and the M33
 inline constexpr unsigned NumConsoleBuffers = 3;

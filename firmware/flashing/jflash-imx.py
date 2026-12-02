@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Load and run main.bin on the i.MX8M Nano EVK, whatever it's running now (prox: docs/firmware-prox.md).
+
+  1. Resets the board: a watchdog (WDOG1) reset, written over the JTAG's AHB access port by the OpenOCD that's running
+     (its Tcl port). Without OpenOCD, press the EVK's reset button when asked.
+  2. Stops U-Boot's autoboot, on the A53 console (UART2).
+  3. At U-Boot's prompt: tftp <addr> <file> && dcache off && icache off && go <addr>
+
+The image comes from your TFTP server (U-Boot's serverip): with TFTP_DIR set, the build copies main.bin there.
+
+The console can stay open in a terminal (e.g. minicom): if another program has it open, this only writes to it (it
+types keys at U-Boot on a schedule, without reading the replies), and the output shows in that terminal. With the
+console free, this reads it, waits for each step, and reports errors.
+
+Only the Python standard library (macOS/Linux).
+"""
+import argparse
+import glob
+import os
+import re
+import select
+import socket
+import subprocess
+import sys
+import termios
+import time
+
+WDOG1_WCR = 0x30280000  # Writing 0: software reset (SRS) and WDOG_B asserted (WDA)
+LOAD_ADDR = 0x40480000  # _A53_IMAGE
+UBOOT_PROMPT = rb'u-boot=> ?$'
+
+# Without reading the console: U-Boot's autoboot countdown starts a few seconds after the reset. Keys typed before
+# then wait in the UART's FIFO; U-Boot stops on the first one and the rest land on its command line (cleared with
+# Ctrl-C before the command).
+BLIND_KEYS_SECS = 10.0
+
+
+def find_console(port):
+    if port:
+        return port
+    # The EVK's debug USB (an FT4232-type bridge): the A53 console is the interface ending in 1
+    ports = sorted(glob.glob('/dev/cu.usbserial-*1')) or sorted(glob.glob('/dev/ttyUSB1'))
+    if len(ports) != 1:
+        sys.exit(f'Which console? Found {ports or "none"}: give --port (or set IMX_CONSOLE)')
+    return ports[0]
+
+
+def console_users(port):
+    """PIDs and names of the other programs that have the console open (both macOS device nodes for it)"""
+    nodes = {port, port.replace('/dev/cu.', '/dev/tty.'), port.replace('/dev/tty.', '/dev/cu.')}
+    nodes = [n for n in nodes if os.path.exists(n)]
+    try:
+        out = subprocess.run(['lsof', '-F', 'pc', *nodes], capture_output=True, text=True).stdout
+    except FileNotFoundError:
+        return []
+    users, pid = [], None
+    for line in out.splitlines():
+        if line.startswith('p'):
+            pid = line[1:]
+        elif line.startswith('c') and pid:
+            users.append(f'{line[1:]} ({pid})')
+    return users
+
+
+class OpenOcd:
+    def __init__(self, host, port):
+        self.sock = socket.create_connection((host, port), timeout=5)
+
+    def cmd(self, c):
+        self.sock.sendall(c.encode() + b'\x1a')
+        buf = b''
+        while not buf.endswith(b'\x1a'):
+            d = self.sock.recv(4096)
+            if not d:
+                raise ConnectionError('OpenOCD closed the connection')
+            buf += d
+        return buf[:-1].decode(errors='replace')
+
+
+def reset_board(host, port):
+    try:
+        ocd = OpenOcd(host, port)
+    except OSError as e:
+        print(f'OpenOCD isn\'t at {host}:{port} ({e}): press the EVK\'s reset button now')
+        return
+    targets = ocd.cmd('target names').split()
+    ahb = next((t for t in targets if t.endswith('.ahb')), None)
+    if ahb:
+        ocd.cmd(f'{ahb} mwh {WDOG1_WCR:#x} 0')
+    else:
+        # No AHB access port: through a halted A53 (physical address: whatever MMU setup it has)
+        ocd.cmd('halt')
+        ocd.cmd(f'mwh phys {WDOG1_WCR:#x} 0')
+    print('Reset the board (watchdog, over OpenOCD)')
+
+
+class Console:
+    def __init__(self, port, read):
+        self.read = read
+        self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        a = termios.tcgetattr(self.fd)
+        a[0] = 0
+        a[1] = 0
+        a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        a[3] = 0
+        a[4] = a[5] = termios.B115200
+        termios.tcsetattr(self.fd, termios.TCSANOW, a)
+        if read:
+            termios.tcflush(self.fd, termios.TCIFLUSH)
+        self.buf = b''
+
+    def write(self, b):
+        os.write(self.fd, b)
+
+    def wait_for(self, patterns, secs, echo=None):
+        """Read until one of the regexes matches the output since the call: returns its index, or None on timeout"""
+        start, end = len(self.buf), time.time() + secs
+        while time.time() < end:
+            r, _, _ = select.select([self.fd], [], [], 0.05)
+            if not r:
+                continue
+            try:
+                d = os.read(self.fd, 4096)
+            except BlockingIOError:
+                continue
+            self.buf += d
+            if echo:
+                echo(d)
+            for i, p in enumerate(patterns):
+                if re.search(p, self.buf[start:], re.M):
+                    return i
+        return None
+
+
+def main():
+    ap = argparse.ArgumentParser(description=(__doc__ or '').split('\n')[0])
+    ap.add_argument('file', nargs='?', default='main.bin', help='the image, as the TFTP server names it')
+    ap.add_argument('--port', default=os.environ.get('IMX_CONSOLE'), help='the A53 console (default: auto)')
+    ap.add_argument('--openocd', default='localhost:6666', help='OpenOCD\'s Tcl port (default localhost:6666)')
+    ap.add_argument('--addr', default=f'{LOAD_ADDR:#x}', help='load and start address')
+    ap.add_argument('--no-reset', action='store_true', help='don\'t reset: U-Boot is at its prompt already')
+    ap.add_argument('-m', '--monitor', action='store_true', help='then print the console until Ctrl-C')
+    args = ap.parse_args()
+
+    port = find_console(args.port)
+    users = console_users(port)
+    reading = not users
+    con = Console(port, reading)
+    host, ocd_port = args.openocd.rsplit(':', 1)
+    uboot_cmd = f'tftp {args.addr} {args.file} && dcache off && icache off && go {args.addr}'
+
+    if not reading:
+        print(f'{port} is open in {", ".join(users)}: watch it there (this only types at U-Boot)')
+        if not args.no_reset:
+            reset_board(host, int(ocd_port))
+            end = time.time() + BLIND_KEYS_SECS
+            while time.time() < end:
+                con.write(b' ')
+                time.sleep(0.1)
+        con.write(b'\x03')
+        time.sleep(0.2)
+        con.write(uboot_cmd.encode() + b'\r')
+        print(f'Sent: {uboot_cmd}')
+        return 0
+
+    if not args.no_reset:
+        reset_board(host, int(ocd_port))
+        if con.wait_for([rb'Hit any key to stop autoboot'], 60) is None:
+            sys.exit('No U-Boot autoboot prompt within 60s')
+        con.write(b' ')
+    else:
+        con.write(b'\x03')
+    if con.wait_for([UBOOT_PROMPT], 5) is None:
+        sys.exit('No U-Boot prompt')
+    print('At U-Boot\'s prompt')
+
+    con.write(uboot_cmd.encode() + b'\r')
+
+    partial = ''
+
+    def progress(d):
+        nonlocal partial
+        *lines, partial = (partial + d.decode(errors='replace').replace('\r', '')).split('\n')
+        for line in lines:
+            if re.search(r'Bytes transferred|TFTP error|not found|Retry count|ERROR|Starting application', line):
+                print(line.strip())
+
+    i = con.wait_for([rb'## Starting application', UBOOT_PROMPT], 120, progress)
+    if i != 0:
+        sys.exit('The TFTP load failed (see above)' if i == 1 else 'Timed out loading')
+    print(f'Running {args.file}')
+
+    if args.monitor:
+        try:
+            con.wait_for([], 1e9, lambda d: sys.stdout.write(d.decode(errors='replace').replace('\r', '')))
+        except KeyboardInterrupt:
+            pass
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

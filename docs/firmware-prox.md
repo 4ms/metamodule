@@ -43,6 +43,17 @@ At the EVK's U-Boot prompt:
 tftp 0x40480000 main.bin && dcache off && icache off && go 0x40480000
 ```
 
+Or, from `firmware/`, whatever the board is running (U-Boot, Linux, prox, or hung):
+
+```
+make jflash-imx
+```
+
+That builds, resets the board (a watchdog reset, through the OpenOCD that's running: e.g. `openocd -f
+interface/jlink.cfg -c "transport select jtag; adapter speed 4000" -f target/imx8m.cfg`), stops U-Boot's autoboot,
+and runs the command above (`flashing/jflash-imx.py`). The console can stay open in a terminal: the script then only
+types at U-Boot, and the output shows there.
+
 The console is UART2 (the EVK's USB debug port, first interface). The M7's own UART (UART4, the second
 interface) only has its startup line and fault reports.
 
@@ -54,9 +65,8 @@ interface) only has its startup line and fault reports.
   sends core 1's and the M7's console output to the UART.
 - **A53 core 1:** the GUI (MP2's `Ui` and `LvglDisplay`, so MP1's pages). Unlike MP1 and MP2, it doesn't play
   modules: once a block, the audio signals it (an SGI) only to read the patch's text displays and MIDI feedback
-  params for the GUI (`src/core_a53/gui_elements_reader.hh`). Plugins load as on MP2. There's no display driver yet:
-  the GUI renders into the framebuffer, and nothing scans it out. It can be navigated from the console (arrows or
-  a/d turn, Enter clicks, Backspace is Back), and the framebuffer read with a debugger.
+  params for the GUI (`src/core_a53/gui_elements_reader.hh`). Plugins load as on MP2. It can be navigated from the
+  console (arrows or a/d turn, Enter clicks, Backspace is Back). It also brings up the display (below), and the GPU.
 - **A53 cores 2, 3:** play their shares of the patch, and nothing else (`src/core_a53/audio_cores.cc`). They poll for
   core 0's commands instead of taking SGIs (`MDRIVLIB_SMP_POLL`). The engine sees 3 cores; mdrivlib's
   `MDRIVLIB_SMP_AUX_CORES` (0b1100) maps its aux cores 1 and 2 to cores 2 and 3 (`cmake/imx8m.cmake`).
@@ -82,8 +92,38 @@ interface) only has its startup line and fault reports.
     the ST USB Host Library. The low level is mdrivlib's EHCI driver, which has the API of ST's HAL HCD
     (`target/imx8mn/drivers/usb_hcd.h`), so `src/core_m7/usbh_conf.cc` is MP1's. The USB drive is a patch volume.
   - USB MIDI goes to and from the patch (`src/core_m7/panel_controls.hh`: MP2's PanelControls, MIDI only so far).
-- **Not yet:** the panel's controls, the p1's USB-C controller (FUSB302), USB hubs, DIN5 MIDI, jack sense, the
-  display, NOR flash, WiFi, async module threads, libc file access to the SD card from modules.
+- **Not yet:** the panel's controls, the p1's USB-C controller (FUSB302: the p1 build is a USB device whenever VBUS is
+  present), USB hubs, DIN5 MIDI, jack sense, the p1's panel (its timing and init sequence), NOR flash, WiFi, async
+  module threads, libc file access to the SD card from modules.
+
+## Display
+
+The LCDIF scans the framebuffer (ARGB8888) out to the MIPI DSI host (Samsung DSIM), as Linux and NXP U-Boot drive
+them (mdrivlib's `target/imx8mn/drivers/`: `display_mix.hh` for the power domains, clocks and resets, `lcdif.hh`,
+`mipi_dsim.hh`). Core 1 starts it (`start_display()` in `src/core_a53/aux_core.cc`).
+
+On the EVK: the DSI connector (J801), NXP's DSI to HDMI adapter (an ADV7535, which the M7 sets up over I2C2 at boot:
+`lib/mdrivlib/drivers/adv7535.hh`), and an HDMI monitor, at 1080p60 on 4 lanes. (720p doesn't work: with 4 lanes,
+the ADV7533/7535 needs pixel clocks above ~80MHz.) The GUI (1280x720) is in the middle of the 1920x1080 framebuffer,
+unrotated. Now and then a boot showed each line shifted by ~50 pixels (the line's end at the left edge). A guess at
+the cause: the bridge's timing generator was reset before the DSI stream ran. So the M7 now restarts it once the A53s
+report the display running (`SharedIndex::display_started`), as Linux's bridge enable does. Not yet seen to fix it. On the p1, the panel (720x1280, rotated) isn't driven yet.
+
+## GPU
+
+The GPU is a Vivante GC7000UL (model 0x7000, rev 0x6203). `lib/etna` (from stm32mp2-baremetal's `gpu/`, see its
+README) runs it, through prox's port (`src/core_a53/gpu/`): mdrivlib's `GpuMix` powers and clocks it (600MHz, as
+Linux runs it), the GPU's MMU maps the DDR. Core 1 owns it.
+
+- `-DPROX_GPU_TEST=ON`: core 1 runs the GPU tests before the GUI (`src/core_a53/gpu/gpu_test.cc`). The RS engine
+  (fills, blits, format conversion) and the 3D pipe (triangles, color interpolation, depth, textures, the spinning
+  cube) pass. The compute kernels don't: they use the vision extension (EVIS) instructions of the STM32MP25's GPU,
+  which this one doesn't seem to have.
+- `-DPROX_GPU_GUI=ON` (EVK only, unrotated): the GUI's flush on the GPU. LVGL renders in direct mode into a full-screen
+  RGB565 buffer, and the RS copies each changed area into the framebuffer, converting it to ARGB8888
+  (`gpu_flush.hh`). Measured (scrolling the patch view): 0.73ms per refresh's flush, against 1.16ms on the CPU. The
+  GUI isn't GPU-bound: interaction refreshes take about 2ms, page changes 12-17ms (rendering). On the p1, the rotated
+  flush on the CPU costs only about 20% more per pixel.
 
 ## Inter-core
 
