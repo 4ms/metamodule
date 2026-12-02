@@ -112,7 +112,6 @@
         "CMAKE_TOOLCHAIN_FILE": { "type": "STRING", "value": "cmake/aarch64-none-elf-gcc.cmake" },
         "LOG_LEVEL":            { "type": "STRING", "value": "DEBUG" },
         "M7_LOG_LEVEL":         { "type": "STRING", "value": "DEBUG" },
-        "SUPPRESS_HIL_MESSAGES":{ "type": "BOOL", "value": "ON" },
         "PROX_EVK":             { "type": "BOOL", "value": "OFF" },
         "TFTP_DIR":             { "type": "STRING", "value": "/private/tftpboot" }
       }
