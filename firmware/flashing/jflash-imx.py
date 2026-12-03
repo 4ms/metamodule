@@ -2,7 +2,7 @@
 """Load and run main.bin on the i.MX8M Nano EVK, whatever it's running now (prox: docs/firmware-prox.md).
 
   1. Resets the board: a watchdog (WDOG1) reset, written over the JTAG's AHB access port by the OpenOCD that's running
-     (its Tcl port). Without OpenOCD, press the EVK's reset button when asked.
+     (its Tcl port), after parking the M7 (see M7_PARK). Without OpenOCD, press the EVK's reset button when asked.
   2. Stops U-Boot's autoboot, on the A53 console (UART2).
   3. At U-Boot's prompt: tftp <addr> <file> && dcache off && icache off && go <addr>
 
@@ -27,6 +27,17 @@ import time
 
 WDOG1_WCR = 0x30280000  # Writing 0: software reset (SRS) and WDOG_B asserted (WDA)
 LOAD_ADDR = 0x40480000  # _A53_IMAGE
+
+# The watchdog reset doesn't stop the M7: it keeps running, or (if held in reset) the reset releases it and it boots
+# from its ITCM's vectors again, which still point to the last firmware's M7 image in DDR. Either way, it uses the SD
+# card controller while U-Boot boots from that card, and U-Boot stalls. So before the reset, the M7 is held in reset
+# and its boot vectors are pointed at a loop in the ITCM (prox's start_m7() loads its own vectors).
+SRC_M7RCR = 0x3039000C  # Bit 0 (SW_M7C_NON_SCLR_RST): hold the M7 in reset
+M7_PARK = [  # Written at the M7's address 0 (its ITCM)
+    0x20020000,  # Initial SP: the top of the DTCM
+    0x00000009,  # Reset vector: the code at 0x8 (Thumb)
+    0xE7FDBF30,  # 0x8: wfi; 0xA: b 0x8
+]
 UBOOT_PROMPT = rb'u-boot=> ?$'
 
 # Without reading the console: U-Boot's autoboot countdown starts a few seconds after the reset. Keys typed before
@@ -77,6 +88,42 @@ class OpenOcd:
         return buf[:-1].decode(errors='replace')
 
 
+def park_m7(ocd, ahb, m7):
+    """Point the M7's boot vectors at a loop (M7_PARK) and hold it in reset; the board's reset releases it there.
+
+    The vectors are written through the M7's own debug port, with it halted: the AHB access port doesn't reliably
+    reach the ITCM (with the M7 running, reads return a stale word and writes get lost; in reset, they fail). It can
+    only be halted out of reset, so if it's held in reset, it's restarted first (with the self-clearing reset:
+    clearing the hold alone leaves it in reset)."""
+    def read_words(target, addr, n):
+        reply = ocd.cmd(f'{target} read_memory {addr:#x} 32 {n}')
+        try:
+            return [int(w, 0) for w in reply.split()]
+        except ValueError:
+            return []
+
+    def write_words(target, addr, words):
+        ocd.cmd(f'{target} write_memory {addr:#x} 32 {{{" ".join(f"{w:#x}" for w in words)}}}')
+
+    rcr = read_words(ahb, SRC_M7RCR, 1)
+    if not rcr or not m7:
+        print('Warning: can\'t reach the M7 to park it (U-Boot may stall while the M7 uses the SD card)')
+        return
+    held = rcr[0] & 1
+    rcr = rcr[0] & ~0b11
+    if held:
+        write_words(ahb, SRC_M7RCR, [rcr | 0b10])
+        time.sleep(0.05)
+
+    ocd.cmd(f'{m7} arp_examine')  # Needed once after OpenOCD starts, harmless after
+    ocd.cmd(f'{m7} arp_halt')
+    ocd.cmd(f'{m7} arp_waitstate halted 500')
+    write_words(m7, 0, M7_PARK)
+    if read_words(m7, 0, len(M7_PARK)) != M7_PARK:
+        print('Warning: couldn\'t park the M7 (U-Boot may stall while the M7 uses the SD card)')
+    write_words(ahb, SRC_M7RCR, [rcr | 0b01])
+
+
 def reset_board(host, port):
     try:
         ocd = OpenOcd(host, port)
@@ -88,7 +135,11 @@ def reset_board(host, port):
     if ahb:
         # The write's own reply can be empty even when it fails: check the AP can read first
         probe = ocd.cmd(f'{ahb} read_memory {WDOG1_WCR:#x} 16 1')
-        reply = probe if 'fail' in probe.lower() else ocd.cmd(f'{ahb} mwh {WDOG1_WCR:#x} 0')
+        if 'fail' in probe.lower() or 'error' in probe.lower():
+            reply = probe
+        else:
+            park_m7(ocd, ahb, next((t for t in targets if t.endswith(('.m4', '.m7'))), None))
+            reply = ocd.cmd(f'{ahb} mwh {WDOG1_WCR:#x} 0')
     else:
         # No AHB access port: through a halted A53 (physical address: whatever MMU setup it has)
         ocd.cmd('halt')
