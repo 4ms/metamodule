@@ -10,7 +10,6 @@ FlashLoader::FlashLoader()
 }
 
 bool FlashLoader::check_flash_chip() {
-
 	return flash.check_chip_id(qspi_patchflash_chip_id, qspi_patchflash_chip_id_mask);
 }
 
