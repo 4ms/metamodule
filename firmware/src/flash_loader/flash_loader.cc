@@ -10,7 +10,7 @@ FlashLoader::FlashLoader()
 }
 
 bool FlashLoader::check_flash_chip() {
-	return flash.check_chip_id(0x180001, 0x00180001); //182001 or 186001 or 1840EF
+	return flash.check_chip_id(qspi_patchflash_chip_id, qspi_patchflash_chip_id_mask);
 }
 
 bool FlashLoader::write_sectors(uint32_t base_addr, std::span<uint8_t> buffer) {

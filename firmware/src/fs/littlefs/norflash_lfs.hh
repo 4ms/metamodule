@@ -1,4 +1,5 @@
 #pragma once
+#include "conf/qspi_flash_conf.hh"
 #include "drivers/callable.hh"
 #include "ff.h"
 #include "fs/dir_entry_kind.hh"
@@ -18,6 +19,10 @@ class LfsFileIO {
 	lfs_t lfs{};
 	mdrivlib::QSpiFlash &_flash;
 
+	// Nothing touches lfs unless this is set: with the volume unmounted, lfs has no config (a null pointer, which on
+	// some cores is valid memory and isn't caught)
+	bool mounted = false;
+
 	using ThisNorFlashOps = NorFlashOps<VolumeFlashAddr, VolumeFlashSize>;
 
 public:
@@ -33,7 +38,9 @@ public:
 	}
 
 	Status initialize() {
-		if (!_flash.check_chip_id(0x180001, 0x00180001)) { //182001 or 186001 or 1840EF
+		mounted = false;
+
+		if (!check_chip()) {
 			pr_err("ERROR: NOR Flash returned wrong id\n");
 			return Status::FlashError;
 		}
@@ -58,6 +65,7 @@ public:
 		auto err = lfs_mount(&lfs, &cfg);
 		if (err >= 0) {
 			pr_info("LittleFS mounted OK\n");
+			mounted = true;
 			return Status::AlreadyFormatted;
 		}
 
@@ -75,12 +83,15 @@ public:
 	}
 
 	bool is_mounted() {
-		//TODO: check if fs is ok, maybe like this?
-		//return lfs_stat(&lfs, "/", &info) >= 0;
-		return true;
+		return mounted;
 	}
 
 	Status reformat() {
+		mounted = false;
+
+		if (!check_chip())
+			return Status::FlashError;
+
 		const static lfs_config cfg = {
 			.context = &_flash,
 			.read = ThisNorFlashOps::read,
@@ -101,7 +112,12 @@ public:
 		if (lfs_mount(&lfs, &cfg) < 0)
 			return Status::LFSError;
 
+		mounted = true;
 		return Status::NewlyFormatted;
+	}
+
+	bool check_chip() {
+		return _flash.check_chip_id(qspi_patchflash_chip_id, qspi_patchflash_chip_id_mask);
 	}
 
 	// RAII guards to ensure every file and dir object is cleaned up.
@@ -132,6 +148,9 @@ public:
 	};
 
 	uint32_t write_file(const std::string_view filename, const std::span<const char> data, int flags) {
+		if (!mounted)
+			return 0;
+
 		TimeFile file;
 
 		auto err = time_file_open(&file, filename.data(), LFS_O_CREAT | LFS_O_WRONLY | flags);
@@ -173,11 +192,17 @@ public:
 	}
 
 	bool delete_file(const std::string_view filename) {
+		if (!mounted)
+			return false;
+
 		auto err = lfs_remove(&lfs, filename.data());
 		return (err >= 0);
 	}
 
 	uint32_t get_file_size(std::string_view filename) {
+		if (!mounted)
+			return 0;
+
 		lfs_info info;
 		auto err = lfs_stat(&lfs, filename.data(), &info);
 		if (err < 0)
@@ -188,6 +213,9 @@ public:
 
 	// Reads into buffer, returns the bytes actually read
 	uint32_t read_file(const std::string_view filename, std::span<char> buffer, std::size_t offset = 0) {
+		if (!mounted)
+			return 0;
+
 		TimeFile tfile;
 		auto &file = tfile.file;
 
@@ -213,6 +241,9 @@ public:
 	// Performs an action(filename, timestamp) on each file in LittleFS root dir ending with the extension
 	// TODO: Add parameter for dir to search
 	bool foreach_file_with_ext(const std::string_view extension, auto action) {
+		if (!mounted)
+			return false;
+
 		lfs_dir_t dir;
 		if (lfs_dir_open(&lfs, &dir, "/") < 0)
 			return false;
@@ -244,6 +275,9 @@ public:
 
 	// TODO: Add parameter for dir to search
 	bool foreach_dir_entry(std::string_view path, auto action) {
+		if (!mounted)
+			return false;
+
 		lfs_dir_t dir;
 		if (lfs_dir_open(&lfs, &dir, "/") < 0)
 			return false;
@@ -284,6 +318,9 @@ public:
 	};
 
 	uint32_t get_file_timestamp(std::string_view filename) {
+		if (!mounted)
+			return 0;
+
 		uint32_t ts{};
 		auto res = lfs_getattr(&lfs, filename.data(), ATTR_TIMESTAMP, &ts, sizeof(TimeFile::timestamp));
 		if (res < 0)
@@ -292,6 +329,9 @@ public:
 	}
 
 	void set_file_timestamp(std::string_view filename, uint32_t timestamp) {
+		if (!mounted)
+			return;
+
 		lfs_setattr(&lfs, filename.data(), ATTR_TIMESTAMP, &timestamp, sizeof(TimeFile::timestamp));
 	}
 
