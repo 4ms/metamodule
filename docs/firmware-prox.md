@@ -76,9 +76,11 @@ interface) only has its startup line and fault reports.
   Later: switch to 4 cores (core 1 by SGI) when the load nears 100%, and try "static plus stealing" (a core that
   finishes early takes modules from another's list).
 - **M7:** patch storage (MP1's `PatchStorage`, as MP2's M33 runs it: `src/core_m7/storage_messages.hh`) on the SD
-  card (uSDHC2) and the NOR flash volume. There's no NOR flash driver yet, so that volume is in RAM
-  (`src/prox-stubs/drivers/qspi_flash_driver.hh`): the default patches are there, and settings saved to it are lost
-  at reset.
+  card (uSDHC2) and the NOR flash volume (LittleFS, as MP1 and MP2, at the same offsets: `src/fs/norflash_layout.hh`).
+  The NOR flash is on FlexSPI (mdrivlib's `target/imx8mn/drivers/flexspi_nor.hh`, under prox's
+  `src/prox/drivers/qspi_flash_driver.hh`): the EVK's MT25QU256 (32MB), at 66MHz, quad reads. A blank flash is
+  formatted at boot, with the default patches. The calibration data in it isn't read yet (the A53s would need it
+  from the M7): the defaults are used.
 - **M7, USB:** as on MP1 and MP2, on the USB OTG1 port (the EVK's USB-C data port, not the power one). The EVK's
   USB-C port controller, a PTN5110 (`lib/mdrivlib/drivers/tcpci.hh`), decides the role, as the p1's FUSB302 does on
   MP1 and MP2 (`src/core_m7/usb/usb_manager.hh`). The GUI's USB role setting picks dual role, host only or device only.
@@ -93,7 +95,7 @@ interface) only has its startup line and fault reports.
     (`target/imx8mn/drivers/usb_hcd.h`), so `src/core_m7/usbh_conf.cc` is MP1's. The USB drive is a patch volume.
   - USB MIDI goes to and from the patch (`src/core_m7/panel_controls.hh`: MP2's PanelControls, MIDI only so far).
 - **Not yet:** the panel's controls, the p1's USB-C controller (FUSB302: the p1 build is a USB device whenever VBUS is
-  present), USB hubs, DIN5 MIDI, jack sense, the p1's panel (its timing and init sequence), NOR flash, WiFi, async
+  present), USB hubs, DIN5 MIDI, jack sense, the p1's panel (its timing and init sequence), the p1's NOR flash (conf/qspi_flash_conf.hh), WiFi, async
   module threads, libc file access to the SD card from modules.
 
 ## Display

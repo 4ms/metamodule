@@ -35,7 +35,7 @@ int main() {
 
 	StaticBuffers::init();
 
-	// No NOR flash (conf/qspi_flash_conf.hh), so no calibration data: the defaults
+	// Just use defaults until we implement calibration routine (which entails giving NOR access to A53)
 	CalData cal;
 	cal.reset_to_default();
 
@@ -75,7 +75,8 @@ int main() {
 		printf("A53 audio cores 2 and 3 are not running: patches won't play!\n");
 
 	// Core 1 runs the GUI. This returns once it's ready for the audio.
-	static AuxCoreObjects aux_objects{patch_player, patch_playloader, file_storage, open_patches_manager, patch_mod_queue};
+	static AuxCoreObjects aux_objects{
+		patch_player, patch_playloader, file_storage, open_patches_manager, patch_mod_queue};
 	if (!start_aux_core(aux_objects, [] { console_drain.process(); }))
 		printf("A53 core 1 is not running: no GUI!\n");
 

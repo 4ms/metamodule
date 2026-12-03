@@ -60,6 +60,8 @@ add_executable(
   ${MCUX}/imx8mn6/fsl_clock.c
   ${MCUX}/ii2c/fsl_i2c.c
   ${MCUX}/usdhc/fsl_usdhc.c
+  ${MCUX}/flexspi/fsl_flexspi.c
+  ${MDRIVLIB}/target/imx8mn/drivers/flexspi_nor.cc
   ${FWDIR}/lib/fatfs/source/ff.c
   ${FWDIR}/lib/fatfs/source/ffunicode.c
   ${FWDIR}/lib/littlefs/lfs.c
@@ -138,6 +140,7 @@ target_include_directories(
           ${MCUX}/common
           ${MCUX}/imx8mn6
           ${MCUX}/ii2c
+          ${MCUX}/flexspi
           ${MCUX}/usdhc
 )
 
@@ -164,3 +167,7 @@ add_custom_command(
   BYPRODUCTS main_m7.bin
   COMMENT "Creating main_m7.bin"
 )
+
+# fsl_flexspi.c would turn on its clock gate through a FLEXSPI_CLOCKS table the i.MX8MN's headers don't have:
+# mdrivlib's FlexSpiNor sets up the clock root and gate itself
+set_source_files_properties(${MCUX}/flexspi/fsl_flexspi.c PROPERTIES COMPILE_DEFINITIONS FSL_SDK_DISABLE_DRIVER_CLOCK_CONTROL=1)

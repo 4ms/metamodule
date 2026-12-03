@@ -6,7 +6,7 @@
 //
 // So far:
 // - storage: MP1's PatchStorage answers the A53s' FileStorageProxy requests (storage_messages.hh). Volumes: the SD
-//   card, and the NOR flash (in RAM for now: prox-stubs/drivers/qspi_flash_driver.hh).
+//   card, and the NOR flash (on FlexSPI: prox/drivers/qspi_flash_driver.hh).
 // - console: as on MP1 and MP2, we write our console output to a buffer in shared memory. The A53s send it on to the
 //   main console (core_a53/console_drain.hh), since TF-A gives the M7 no access to it. Before that, and for faults,
 //   we use our own UART (console.hh). When a computer opens the USB console, it gets them all instead.
