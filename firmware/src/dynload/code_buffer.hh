@@ -11,6 +11,12 @@ namespace MetaModule
 // Forces 4096 (0x1000) alignment (ELF segment alignment)
 template<typename T, std::size_t Alignment>
 struct ElfImageAllocator {
+#if defined(__aarch64__)
+	static constexpr uint32_t BranchToSelf = 0x14000000; // AArch64 b .
+#else
+	static constexpr uint32_t BranchToSelf = 0xEAFFFFFE; // ARM b .
+#endif
+
 	using value_type = T;
 
 	ElfImageAllocator() noexcept = default;
@@ -34,7 +40,7 @@ struct ElfImageAllocator {
 		// Fill the code with an infinite loop while it's still ours, so a stale call into it hangs there
 		// instead of running whatever is allocated there next. Not after freeing it: the heap owns that
 		// memory then (its free-list pointers, and the next block's size tag can be in it).
-		std::fill_n(reinterpret_cast<uint32_t *>(p), n * sizeof(T) / 4, 0xEAFFFFFE); // b .
+		std::fill_n(reinterpret_cast<uint32_t *>(p), n * sizeof(T) / 4, BranchToSelf);
 		::operator delete(p, std::align_val_t{Alignment});
 	}
 

@@ -1,4 +1,6 @@
 #include "static_buffers.hh"
+#include "core_intercom/copro_stack_usage.hh"
+#include "memory/ram_buffer.hh"
 #include <array>
 #include <memory>
 
@@ -83,3 +85,19 @@ void init() {
 }
 
 } // namespace MetaModule::StaticBuffers
+
+namespace MetaModule
+{
+
+// The buffer for loading files (memory/ram_buffer.hh): fw_buffer, which the M33 reads files into
+std::span<uint8_t> get_ram_buffer() {
+	return StaticBuffers::fw_buffer;
+}
+
+// The M33's stack usage, for the System Info page (core_intercom/copro_stack_usage.hh).
+// TODO: the M33 could fill its stack with a canary at startup, as MP1's M4 does
+CoproStackUsage copro_stack_usage() {
+	return {};
+}
+
+} // namespace MetaModule

@@ -4,9 +4,9 @@
 
 namespace
 {
-void write_uart(const char *ptr, int len) {
+void write_uart(const char *ptr, size_t len) {
 	MetaModule::M33Console::Lock lock;
-	for (int i = 0; i < len; i++) {
+	for (size_t i = 0; i < len; i++) {
 		if (ptr[i] == '\n')
 			MetaModule::M33Console::putchar('\r');
 		MetaModule::M33Console::putchar(ptr[i]);
@@ -33,7 +33,7 @@ extern "C" int _write(int, char *ptr, int len) {
 }
 
 // Also bypasses stdio (MP1's USB console uses this to echo keystrokes from the USB interrupt)
-void MetaModule::UartLog::write_stdout(const char *ptr, int len) {
+void MetaModule::UartLog::write_stdout(const char *ptr, size_t len) {
 	// Never waits for room: the M33 is the one that drains the buffers
 	if (writer.attached())
 		writer.write(ptr, len, false);

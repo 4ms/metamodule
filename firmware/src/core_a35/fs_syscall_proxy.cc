@@ -56,8 +56,8 @@ bool FsSyscallProxy::findnext(DIR *, FILINFO *) {
 	return false;
 }
 
-bool FsSyscallProxy::mkdir(std::string_view) {
-	return false;
+FRESULT FsSyscallProxy::mkdir(std::string_view) {
+	return FR_NOT_READY;
 }
 
 std::optional<size_t> FsSyscallProxy::write(FIL *, std::span<const char>) {

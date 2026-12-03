@@ -36,7 +36,7 @@ extern DevDriveBlock dev_drive_block;
 // The file browser's directory listing (FileStorageProxy fills it in from what the M33 sends)
 extern DirTree<FileEntry> dir_tree;
 
-// The buffer for loading files: see get_ram_buffer() (mp2-stubs/memory/ram_buffer.hh)
+// The buffer for loading files: see get_ram_buffer() (memory/ram_buffer.hh, defined in static_buffers.cc)
 extern std::span<uint8_t> fw_buffer;
 
 // Audio

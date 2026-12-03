@@ -6,12 +6,15 @@
 #include "patch_play/patch_player.hh"
 #include "ui.hh"
 
+extern "C" int mm_try_lock_alloc_and_stdio();
+extern "C" void mm_unlock_alloc_and_stdio();
+
 namespace MetaModule
 {
 
 // Core 1 (the GUI core): reads the patch's GUI elements for the GUI when the audio asks, once a block
 // (SMPCommand::ReadPatchGuiElements, an SGI): the text displays the GUI watches, and the watched params for MIDI
-// feedback. MP1's AuxPlayer::read_patch_gui_elements() (core_a7/aux_core_player.hh), without the audio part: on
+// feedback, and the param value string. MP1's AuxPlayer::read_patch_gui_elements() (core_a7/aux_core_player.hh), without the audio part: on
 // prox, core 1 doesn't play modules (cores 2 and 3 do: audio_cores.hh).
 struct GuiElementsReader {
 	PatchPlayer &patch_player;
@@ -30,7 +33,9 @@ struct GuiElementsReader {
 		if (mdrivlib::SMPControl::read<SMPRegister::RefreshPatchElements>() > 0)
 			midi_sync.clear_last_values();
 
-		if (ui.new_patch_data.load() == false) {
+		// Module code here may allocate or printf, but this must never wait for a lock (see lock_aarch64.cc), so it
+		// takes those locks up front. If one is busy, the GUI gets the data after the next audio block instead.
+		if (ui.new_patch_data.load() == false && mm_try_lock_alloc_and_stdio()) {
 			for (auto &d : ui.displays().watch_displays) {
 				if (d.is_active()) {
 					auto text = std::span<char>(d.text._data, d.text.capacity);
@@ -39,6 +44,8 @@ struct GuiElementsReader {
 						d.text._data[sz] = '\0';
 				}
 			}
+
+			patch_player.read_param_value_string(ui.param_value_string());
 
 			if (ui.midi_feedback_enabled()) {
 				for (auto &p : patch_player.watched_params().active_watched_params()) {
@@ -59,6 +66,7 @@ struct GuiElementsReader {
 				}
 			}
 
+			mm_unlock_alloc_and_stdio();
 			ui.new_patch_data.store(true, std::memory_order_release);
 		}
 

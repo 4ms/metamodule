@@ -25,6 +25,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <iterator>
 #include <sys/lock.h>
 
 using MetaModule::Processes;
@@ -186,8 +187,34 @@ void __retarget_lock_release(_LOCK_T lock) {
 	release(lock);
 }
 
-// Used by abort rescue, as on MP1 (system/lock.cc)
-int mm_malloc_lock_held() {
-	return __lock___malloc_recursive_mutex.owner.load(std::memory_order_relaxed) != 0;
+// Used by abort rescue, as on MP1 (system/lock.cc): longjmp'ing out of a process while it holds the
+// malloc lock would leave it locked forever
+int mm_malloc_lock_held_by_current_proc() {
+	auto me = uint32_t(MetaModule::get_current_proc()) + 1;
+	return __lock___malloc_recursive_mutex.owner.load(std::memory_order_relaxed) == me;
+}
+
+// Used by ReadPatchGuiElements (the SGI on core 1), as on MP1 (system/lock.cc): it must never wait for a
+// lock, since the audio waits for it to finish. It runs only if it gets all of these up front.
+// (No plugin arena lock: MP1 only)
+static _LOCK_T const alloc_and_stdio_locks[] = {
+	&__lock___malloc_recursive_mutex,
+	&__lock___sfp_recursive_mutex, // for printf()
+};
+
+int mm_try_lock_alloc_and_stdio() {
+	for (unsigned i = 0; i < std::size(alloc_and_stdio_locks); i++) {
+		if (!__retarget_lock_try_acquire_recursive(alloc_and_stdio_locks[i])) {
+			while (i-- > 0)
+				__retarget_lock_release_recursive(alloc_and_stdio_locks[i]);
+			return 0;
+		}
+	}
+	return 1;
+}
+
+void mm_unlock_alloc_and_stdio() {
+	for (unsigned i = std::size(alloc_and_stdio_locks); i-- > 0;)
+		__retarget_lock_release_recursive(alloc_and_stdio_locks[i]);
 }
 }

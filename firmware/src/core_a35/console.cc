@@ -50,9 +50,9 @@ ConsoleBufferWriter<IrqGuard> &this_core_writer() {
 	return writers[std::min<uint64_t>(mdrivlib::get_mpid() & 0xFF, writers.size() - 1)];
 }
 
-void write_uart(const char *ptr, int len) {
+void write_uart(const char *ptr, size_t len) {
 	Lock lock;
-	for (int i = 0; i < len; i++) {
+	for (size_t i = 0; i < len; i++) {
 		if (ptr[i] == '\n')
 			uart.putchar('\r');
 		uart.putchar(ptr[i]);
@@ -89,7 +89,7 @@ bool receive(uint8_t &c) {
 
 // printf() etc. output (pr_err(), pr_info(), ...): newlib's _write() calls this for stdout and
 // stderr (src/fs/syscall)
-void MetaModule::UartLog::write_stdout(const char *ptr, int len) {
+void MetaModule::UartLog::write_stdout(const char *ptr, size_t len) {
 	using namespace MetaModule::A35Console;
 	if (auto &writer = this_core_writer(); writer.attached())
 		writer.write(ptr, len, true);

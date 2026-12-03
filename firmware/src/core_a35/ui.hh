@@ -165,6 +165,10 @@ public:
 	}
 
 	// For core 1's AuxPlayer (core_a7/aux_core_player.hh), same as MP1's Ui
+	ParamValueStringWatcher &param_value_string() {
+		return params.param_value_string;
+	}
+
 	TextDisplayWatcher &displays() {
 		return params.text_displays;
 	}

@@ -100,9 +100,9 @@ ConsoleBufferWriter<IrqGuard> *this_core_writer() {
 	}
 }
 
-void write_uart(const char *ptr, int len) {
+void write_uart(const char *ptr, size_t len) {
 	Lock lock;
-	for (int i = 0; i < len; i++) {
+	for (size_t i = 0; i < len; i++) {
 		if (ptr[i] == '\n')
 			putchar('\r');
 		putchar(ptr[i]);
@@ -161,7 +161,7 @@ bool receive(uint8_t &c) {
 
 // printf() etc. output (pr_err(), pr_info(), ...): newlib's _write() calls this for stdout and stderr
 // (src/fs/syscall)
-void MetaModule::UartLog::write_stdout(const char *ptr, int len) {
+void MetaModule::UartLog::write_stdout(const char *ptr, size_t len) {
 	using namespace MetaModule::A53Console;
 	auto *writer = this_core_writer();
 	// Core 0 empties the buffers into the UART (console_drain.hh), so it writes to the UART directly, except while
