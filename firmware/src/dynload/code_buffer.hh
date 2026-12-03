@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <new>
 #include <vector>
@@ -29,7 +30,11 @@ struct ElfImageAllocator {
 		return static_cast<T *>(::operator new(n * sizeof(T), std::align_val_t{Alignment}));
 	}
 
-	void deallocate(T *p, std::size_t) noexcept {
+	void deallocate(T *p, std::size_t n) noexcept {
+		// Fill the code with an infinite loop while it's still ours, so a stale call into it hangs there
+		// instead of running whatever is allocated there next. Not after freeing it: the heap owns that
+		// memory then (its free-list pointers, and the next block's size tag can be in it).
+		std::fill_n(reinterpret_cast<uint32_t *>(p), n * sizeof(T) / 4, 0xEAFFFFFE); // b .
 		::operator delete(p, std::align_val_t{Alignment});
 	}
 
