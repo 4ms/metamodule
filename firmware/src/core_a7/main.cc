@@ -17,14 +17,14 @@
 #include "patch_play/patch_player.hh"
 #include "patch_play/patch_playloader.hh"
 #include "system/print_time.hh"
-#include "uart_log.hh"
+#include "mp1_uart_log.hh"
 
 #include "fs/norflash_layout.hh"
 
 namespace MetaModule
 {
 
-struct SystemInit : AppStartup, UartLog, Debug, Hardware {
+struct SystemInit : AppStartup, Mp1UartLog, Debug, Hardware {
 } _sysinit;
 
 } // namespace MetaModule

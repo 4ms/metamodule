@@ -1,30 +1,30 @@
-# TODO: Get cmake to copy the source file that contains init() and rename that function to init_BRAND()
-# Also see if Cmake can generate the calls to init (currently manually written into simulator/src/ext_plugin_builtin.hh)
-
-# file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/replace.cmake"
-# [=[
-# file(READ "${SOURCE}" TEXT)
-# string(REPLACE "foo" "bar" TEXT "${TEXT}")
-# file(WRITE "${TARGET}" "${TEXT}")
-# ]=])
-
-# add_custom_command(
-#     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/plugin.cpp"
-#     COMMAND "${CMAKE_COMMAND}"
-#         "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/plugin.cpp"
-#         "-DTARGET=${CMAKE_CURRENT_BINARY_DIR}/plugin.cpp"
-#         -P "${CMAKE_CURRENT_BINARY_DIR}/replace.cmake"
-#     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/plugin.cpp" "${CMAKE_CURRENT_BINARY_DIR}/replace.cmake"
-# )
-
-
 function(create_plugin)
 	message("Building ${brand} as built-in plugin (create_plugin)")
 
-	# target_sources(${PLUGIN_OPTIONS_SOURCE_LIB} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/plugin.cpp)
-
     set(oneValueArgs SOURCE_LIB SOURCE_ASSETS DESTINATION PLUGIN_NAME PLUGIN_JSON)
     cmake_parse_arguments(PLUGIN_OPTIONS "" "${oneValueArgs}" "" ${ARGN} )
+
+	# Define METAMODULE_PLUGIN_BRAND_SLUG by looking for the slug in plugin-mm.json or plugin.json.
+    # This is needed for register_module<Module, Info>() with no brand arg. Same method as is done in the SDK
+	set(_brand_slug "")
+	if (EXISTS "${PLUGIN_OPTIONS_PLUGIN_JSON}")
+		file(READ "${PLUGIN_OPTIONS_PLUGIN_JSON}" _pj)
+		string(JSON _brand_slug ERROR_VARIABLE _err GET "${_pj}" slug)
+	endif()
+	if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/plugin-mm.json")
+		file(READ "${CMAKE_CURRENT_SOURCE_DIR}/plugin-mm.json" _pmj)
+		string(JSON _mm_slug ERROR_VARIABLE _err GET "${_pmj}" MetaModuleBrandSlug)
+		if (_err STREQUAL "NOTFOUND" AND NOT _mm_slug STREQUAL "")
+			set(_brand_slug ${_mm_slug})
+		endif()
+	endif()
+	if (_brand_slug STREQUAL "")
+        message(WARNING "${brand}: no brand slug found: plugin.json has no \"slug\" "
+                        "and plugin-mm.json has no \"MetaModuleBrandSlug\". "
+                        "register_module<Module, Info>() without a brand will not be available.")
+    else()
+		target_compile_definitions(${PLUGIN_OPTIONS_SOURCE_LIB} PRIVATE "METAMODULE_PLUGIN_BRAND_SLUG=\"${_brand_slug}\"")
+	endif()
 
 	# The real SDK's create_plugin() packages plugin.json and plugin-mm.json into the
 	# .mmplugin next to the assets. Built-in brands have them in their asset dir instead,
@@ -42,7 +42,7 @@ function(create_plugin)
 	set(PLUGIN_VALIDATE_TARGET "")
 	if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/plugin-mm.json")
 		add_custom_target(${PLUGIN_OPTIONS_SOURCE_LIB}-validate-plugin-mm-json ALL
-			COMMAND ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../firmware/metamodule-plugin-sdk/scripts/check_plugin_mm_json.py
+			COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../firmware/metamodule-plugin-sdk/scripts/check_plugin_mm_json.py
 				--plugin-mm-json "${CMAKE_CURRENT_SOURCE_DIR}/plugin-mm.json"
 				--plugin-json "${PLUGIN_OPTIONS_PLUGIN_JSON}"
 			VERBATIM
@@ -61,7 +61,7 @@ function(create_plugin)
 		set(PLUGIN_MM_JSON_RESOLVED "${CMAKE_CURRENT_BINARY_DIR}/plugin-mm.json")
 		add_custom_command(
 			OUTPUT "${PLUGIN_MM_JSON_RESOLVED}"
-			COMMAND ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../firmware/metamodule-plugin-sdk/scripts/resolve_element_groups.py
+			COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../firmware/metamodule-plugin-sdk/scripts/resolve_element_groups.py
 				--in "${PLUGIN_MM_JSON_SOURCE}"
 				--out "${PLUGIN_MM_JSON_RESOLVED}"
 				--elf $<TARGET_FILE:${PLUGIN_OPTIONS_SOURCE_LIB}>
@@ -102,6 +102,7 @@ function(create_plugin)
 	set_property(GLOBAL APPEND PROPERTY MM_PLUGIN_ASSET_SOURCE_DIRS "${PLUGIN_OPTIONS_SOURCE_ASSETS}")
 	set_property(GLOBAL APPEND PROPERTY MM_PLUGIN_ASSET_MANIFESTS "${PLUGIN_MANIFESTS_JOINED}")
 	set_property(GLOBAL APPEND PROPERTY MM_PLUGIN_ASSET_DEPENDS ${PLUGIN_MANIFESTS} ${PLUGIN_ASSET_FILES})
+	set_property(GLOBAL APPEND PROPERTY MM_PLUGIN_ASSET_TARGETS "${PLUGIN_OPTIONS_SOURCE_LIB}-assets")
 
     # The real SDK's create_plugin() defines a `plugin` target, and so we need to define
     # the same target here so that plugin CMakeLists can reference this target (e.g. to call

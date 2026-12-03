@@ -38,24 +38,11 @@ public:
 				// Unregister the brand first, while the plugin code is still loaded.
 				// This destroys each module's CreateModuleFunc std::function, whose
 				// type-erasure manager (for a plugin's lambda) lives in the plugin's
-				// code. If we did this after erasing/poisoning the code, that manager
-				// call would jump into freed/poisoned memory (an 0xEAFFFFFE "bl ." spin)
-				// and hang.
+				// code, so we have to do this before deallocating the CodeBuffer.
 				if (ModuleFactory::unregisterBrand(name) > 0)
 					pr_dbg("Unregistered brand %s\n", name.data());
 				else
 					pr_dbg("Failed to unregister brand %s\n", name.data());
-
-				// Get the location of the code
-				auto plug = std::next(loaded_plugin_list.begin(), i);
-
-				// Delete a VCV plugin's Models while its code is still loaded, too: they're the plugin's own
-				// subclasses (rack::createModel()), so their destructors and vtables are in its code. ~Plugin would
-				// otherwise delete them when the list entry is erased below, after the code has been overwritten
-				// (and freed): a jump to the fill pattern.
-				for (auto *model : plug->rack_plugin.models)
-					delete model;
-				plug->rack_plugin.models.clear();
 
 				// Mirror of the .init_array constructors run at load time
 				run_fini_array(plugin);
@@ -76,18 +63,11 @@ public:
 					ramdisk.delete_file(file);
 				}
 
-				auto code = std::span<uint32_t>(reinterpret_cast<uint32_t *>(plug->code.data()), plug->code.size() / 4);
+				// Unregister the plugin's unwind table
+				ExidxRegistry::unregister_range(reinterpret_cast<uintptr_t>(plugin.code.data()));
 
-				// Fill the code with an infinite loop while it's still ours (so a stale call into it hangs
-				// there, instead of running whatever is allocated there next), then free it
-#if defined(__aarch64__)
-				constexpr uint32_t BranchToSelf = 0x14000000; // AArch64 b .
-#else
-				constexpr uint32_t BranchToSelf = 0xEAFFFFFE; // ARM b .
-#endif
-				pr_dbg("Clearing code block %p to %p (0x%x)\n", code.data(), code.end(), code.size_bytes());
-				std::ranges::fill(code, BranchToSelf);
-
+				// Delete it. ~Plugin deletes the plugin's Models, and then the code is poisoned and freed
+				// (see LoadedPlugin and CodeBuffer)
 				loaded_plugin_list.erase(std::next(loaded_plugin_list.begin(), i));
 
 				break;
@@ -97,10 +77,10 @@ public:
 		ramdisk.debug_print_disk_info();
 	}
 
-	// Strip suffix (PLUGIN_FILE_EXTENSION) and version "-vX.X.X" from filename
+	// Strip suffix ".mmplugin" and version "-vX.X.X" from filename
 	static std::string_view plugin_name_of(std::string_view filename) {
-		if (filename.ends_with(PLUGIN_FILE_EXTENSION))
-			filename.remove_suffix(sizeof(PLUGIN_FILE_EXTENSION) - 1);
+		if (filename.ends_with(".mmplugin"))
+			filename.remove_suffix(9);
 
 		for (auto v = filename.find("-v"); v != std::string_view::npos; v = filename.find("-v", v + 2)) {
 			if (v + 2 < filename.size() && isdigit(filename[v + 2]))
@@ -146,6 +126,8 @@ public:
 		return plugin_file_loader.plugin_name(idx);
 	}
 
+	// Also resets the loader to Idle, which aborts a plugin load in progress.
+	// While loading, use plugin_name() instead
 	PluginFileList const *found_plugin_list() {
 		return plugin_file_loader.found_plugin_list();
 	}

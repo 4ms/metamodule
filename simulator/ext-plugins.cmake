@@ -53,11 +53,13 @@ file(GLOB_RECURSE FW_ASSET_FILES CONFIGURE_DEPENDS ${FWDIR}/assets/*)
 include(${FWDIR}/vcv_ports/sync_plugin_jsons.cmake)
 
  set(EXT_PLUGIN_INIT_CALLS "")
+set(EXT_PLUGIN_BRAND_SLUGS "")
 
 foreach(branddir brand slug IN ZIP_LISTS ext_builtin_brand_paths ext_builtin_brand_libname ext_builtin_brand_slug)
 	if ("${slug}" STREQUAL "")
 		set(slug ${brand})
 	endif()
+	list(APPEND EXT_PLUGIN_BRAND_SLUGS ${slug})
 	set(METAMODULE_SDK_DIR ${CMAKE_CURRENT_LIST_DIR})
 	add_subdirectory(${branddir} ${CMAKE_CURRENT_BINARY_DIR}/builtins/${brand})
 
@@ -141,8 +143,7 @@ foreach(branddir brand slug IN ZIP_LISTS ext_builtin_brand_paths ext_builtin_bra
 	add_dependencies(_vcv_ports_internal ${brand}-localized)
 
 	target_link_libraries(_vcv_ports_internal PUBLIC ${brand_localized_obj})
-	# No add_dependencies(asset-image ...) needed: the image depends on this plugin's
-	# asset files and manifests, which create_plugin() records (see plugin.cmake)
+	# Target-level dependency on each plugin's -assets target is added below once asset-image is defined.
 
 	string(APPEND EXT_PLUGIN_INIT_CALLS "\textern void init_${brand}(rack::plugin::Plugin *);\n\tpluginInstance = &internal_plugins.emplace_back(\"${slug}\");\n\tinit_${brand}(pluginInstance);\n")
 endforeach()
@@ -158,6 +159,7 @@ get_property(PLUGIN_ASSET_NAMES GLOBAL PROPERTY MM_PLUGIN_ASSET_NAMES)
 get_property(PLUGIN_ASSET_SOURCE_DIRS GLOBAL PROPERTY MM_PLUGIN_ASSET_SOURCE_DIRS)
 get_property(PLUGIN_ASSET_MANIFESTS GLOBAL PROPERTY MM_PLUGIN_ASSET_MANIFESTS)
 get_property(PLUGIN_ASSET_DEPENDS GLOBAL PROPERTY MM_PLUGIN_ASSET_DEPENDS)
+get_property(PLUGIN_ASSET_TARGETS GLOBAL PROPERTY MM_PLUGIN_ASSET_TARGETS)
 
 set(PLUGIN_ASSET_COPY_COMMANDS "")
 foreach(name source_dir manifests IN ZIP_LISTS PLUGIN_ASSET_NAMES PLUGIN_ASSET_SOURCE_DIRS PLUGIN_ASSET_MANIFESTS)
@@ -202,7 +204,7 @@ add_custom_command(
   ${SVG_ASSET_COPY_COMMAND}
   ${PLUGIN_ASSET_COPY_COMMANDS}
   COMMAND cd ${ASSET_DIR} && ${CMAKE_COMMAND} -E tar -cf ${ASSET_IMG_PATH}.tar .
-  COMMAND ${FWDIR}/flashing/uimg_header.py --name Assets ${ASSET_IMG_PATH}.tar ${ASSET_IMG_PATH}
+  COMMAND ${Python3_EXECUTABLE} ${FWDIR}/flashing/uimg_header.py --name Assets ${ASSET_IMG_PATH}.tar ${ASSET_IMG_PATH}
   COMMENT "Creating assets uimg file at ${ASSET_IMG_PATH}"
   DEPENDS ${FW_ASSET_FILES} ${SVG_ASSET_FILES} ${ASSET_FILE_LIST_FILE} ${SYNC_PLUGIN_JSONS_SOURCES} ${PLUGIN_ASSET_DEPENDS}
   VERBATIM USES_TERMINAL
@@ -212,6 +214,9 @@ add_custom_target(asset-image ALL
   DEPENDS ${ASSET_IMG_PATH}
 )
 
+if (PLUGIN_ASSET_TARGETS)
+  add_dependencies(asset-image ${PLUGIN_ASSET_TARGETS})
+endif()
+
 configure_file(src/ext_plugin_builtin.hh.in ${CMAKE_CURRENT_BINARY_DIR}/ext_plugin/ext_plugin_builtin.hh)
 target_include_directories(simulator PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/ext_plugin)
-

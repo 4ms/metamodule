@@ -48,6 +48,27 @@ namespace
 FatFileIO *mRamdisk{nullptr};
 FsSyscallProxy fs_proxy;
 
+// FatFS can't stat a volume root, so report it as a dir if it can be opened
+bool stat_volume_root(Volume volume, FILINFO &filinfo) {
+	DIR dir{};
+
+	if (volume == Volume::RamDisk) {
+		// FatFileIO selects its own drive, so "" opens the root
+		if (!mRamdisk || !mRamdisk->opendir("", &dir))
+			return false;
+		mRamdisk->closedir(&dir);
+
+	} else {
+		if (!fs_proxy.opendir(volume_string(volume), &dir))
+			return false;
+		fs_proxy.closedir(&dir);
+	}
+
+	filinfo = FILINFO{};
+	filinfo.fattrib = AM_DIR;
+	return true;
+}
+
 } // namespace
 
 void init(FatFileIO &ramdisk) {
@@ -91,7 +112,7 @@ int open(const char *filename, int flags, int mode) {
 				}
 			} else {
 				// SDCard or USB:
-				if (fs_proxy.open(filename, file->fatfil, fatfs_modes)) {
+				if (fs_proxy.open(make_full_path(volume, path), file->fatfil, fatfs_modes)) {
 					file->vol = volume;
 					return *fd;
 				}
@@ -193,10 +214,12 @@ int stat(const char *filename, struct stat *st) {
 		FILINFO filinfo;
 
 		bool ok = false;
-		if (volume == Volume::RamDisk && mRamdisk)
-			ok = mRamdisk->get_fat_filinfo(path, filinfo);
+		if (path.empty())
+			ok = stat_volume_root(volume, filinfo);
+		else if (volume == Volume::RamDisk)
+			ok = mRamdisk && mRamdisk->get_fat_filinfo(path, filinfo);
 		else
-			ok = fs_proxy.stat(path, &filinfo);
+			ok = fs_proxy.stat(make_full_path(volume, path), &filinfo);
 
 		if (ok) {
 			FatTime fattime{.date = filinfo.fdate, .time = filinfo.ftime};
@@ -215,7 +238,7 @@ int stat(const char *filename, struct stat *st) {
 
 			st->st_size = filinfo.fsize;
 
-			st->st_mode = S_IFREG;
+			st->st_mode = (filinfo.fattrib & AM_DIR) ? S_IFDIR : S_IFREG;
 			return 0;
 		}
 	}
@@ -241,13 +264,13 @@ DIR *opendir(std::string_view fullpath) {
 		}
 
 		if (volume == Volume::SDCard || volume == Volume::USB) {
-			if (fs_proxy.opendir(path, dirdesc->dir)) {
+			if (fs_proxy.opendir(make_full_path(volume, path), dirdesc->dir)) {
 				dirdesc->vol = volume;
 				return dirdesc->dir;
 			}
 		}
 
-		pr_err("Opening dir %s on vol %d failed\n", fullpath.data(), (int)volume);
+		pr_err("Opening dir %.*s on vol %d failed\n", (int)fullpath.size(), fullpath.data(), (int)volume);
 		FileDescManager::dealloc_dir(dirdesc);
 		return nullptr;
 
@@ -265,17 +288,18 @@ dirent *readdir(DIR *dir) {
 	if (!dirdesc)
 		return nullptr;
 
-	if (dirdesc->vol == Volume::RamDisk) {
-		//TODO
-	}
+	FILINFO info;
+	bool ok = false;
+
+	if (dirdesc->vol == Volume::RamDisk && mRamdisk)
+		ok = mRamdisk->readdir(dirdesc->dir, &info);
 
 	else if (dirdesc->vol == Volume::SDCard || dirdesc->vol == Volume::USB)
-	{
-		FILINFO info;
-		if (fs_proxy.readdir(dirdesc->dir, &info)) {
-			strncpy(dirdesc->cur_entry.d_name, info.fname, 256);
-			return &dirdesc->cur_entry;
-		}
+		ok = fs_proxy.readdir(dirdesc->dir, &info);
+
+	if (ok) {
+		strncpy(dirdesc->cur_entry.d_name, info.fname, 256);
+		return &dirdesc->cur_entry;
 	}
 	return nullptr;
 }
@@ -288,8 +312,8 @@ void rewinddir(DIR *dir) {
 	if (!dirdesc)
 		return;
 
-	if (dirdesc->vol == Volume::RamDisk) {
-		//TODO
+	if (dirdesc->vol == Volume::RamDisk && mRamdisk) {
+		mRamdisk->rewinddir(dirdesc->dir);
 	}
 
 	else if (dirdesc->vol == Volume::SDCard || dirdesc->vol == Volume::USB)
@@ -303,6 +327,64 @@ int closedir(DIR *dir) {
 		return -1;
 
 	return FileDescManager::dealloc_dir(dir) ? 0 : -1;
+}
+
+int mkdir(const char *fullpath) {
+	auto [path, volume] = split_volume(fullpath);
+
+	if (volume != Volume::SDCard && volume != Volume::USB) {
+		pr_err("mkdir(%s): creating directories is only supported on SD Card and USB drives\n", fullpath);
+		errno = EACCES;
+		return -1;
+	}
+
+	if (path.empty()) {
+		// The volume root always exists
+		errno = EEXIST;
+		return -1;
+	}
+
+	// The M4 needs the volume prefix to pick the drive
+	auto res = fs_proxy.mkdir(make_full_path(volume, path));
+
+	switch (res) {
+		case FR_OK:
+			return 0;
+		case FR_EXIST:
+			errno = EEXIST;
+			break;
+		case FR_NO_PATH:
+			errno = ENOENT;
+			break;
+		case FR_INVALID_NAME:
+			errno = EINVAL;
+			break;
+		case FR_DENIED:
+			// FatFS reports a full disk or directory table as denied
+			errno = ENOSPC;
+			break;
+		case FR_WRITE_PROTECTED:
+			errno = EROFS;
+			break;
+		case FR_TIMEOUT:
+			errno = ETIMEDOUT;
+			break;
+		case FR_DISK_ERR: // what a missing USB drive reports
+		case FR_NOT_READY:
+		case FR_INVALID_DRIVE:
+		case FR_NOT_ENABLED:
+		case FR_NO_FILESYSTEM:
+			errno = ENODEV;
+			break;
+		default:
+			errno = EIO;
+			break;
+	}
+
+	if (res != FR_EXIST)
+		pr_err("mkdir(%s) failed: %d\n", fullpath, (int)res);
+
+	return -1;
 }
 
 int write(int fd, const char *ptr, int len) {

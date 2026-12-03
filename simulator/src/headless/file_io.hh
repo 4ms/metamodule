@@ -1,30 +1,25 @@
 #pragma once
-#include "host_file_io.hh"
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <string_view>
 
 namespace MetaModule::Headless
 {
 
 struct FileIO {
 
+	// Reads a file on the host: an absolute path, or relative to the working dir.
+	// Returns an empty string if the file can't be read.
 	static std::string read_file(std::string_view filename) {
-		std::string contents;
+		std::ifstream ifs{std::string{filename}, std::ios::in | std::ios::binary};
+		if (!ifs.is_open())
+			return {};
 
-		auto file_sz = host_fileio.get_file_size(filename);
-		if (file_sz > 0) {
-			contents.resize(file_sz);
-			auto sz_read = host_fileio.read_file(filename, contents);
-			if (sz_read != file_sz) {
-				printf("Error: file %s is %llu bytes but %llu read\n",
-					   filename.data(),
-					   (unsigned long long)file_sz,
-					   (unsigned long long)sz_read);
-			}
-		}
-
-		return contents;
+		std::ostringstream contents;
+		contents << ifs.rdbuf();
+		return std::move(contents).str();
 	}
-
-	static inline HostFileIO host_fileio{Volume::SDCard, "."};
 };
 
 }; // namespace MetaModule::Headless

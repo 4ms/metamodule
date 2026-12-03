@@ -3,6 +3,7 @@
 #include "util/circular_buffer.hh"
 #include "util/fixed_vector.hh"
 #include <atomic>
+#include <iterator>
 #include <sys/lock.h>
 #include <utility>
 
@@ -37,13 +38,47 @@ struct __lock __lock___env_recursive_mutex{};
 // IRQ-disabling treatment as the malloc lock so async threads can allocate
 struct __lock __lock_mm_plugin_arena{};
 
-// Used by abort_rescue: longjmp'ing while an allocator lock is held would
-// leave the heap/arena locked (and the lock's disabled IRQs off) forever
-int mm_malloc_lock_held() {
-	return __lock___malloc_recursive_mutex.count != 0;
+// True if the process that calls this holds the lock.
+static bool is_held_by_current_proc(struct __lock const &lock) {
+	return lock.count != 0 && lock.proc_id == MetaModule::get_current_proc_id();
 }
-int mm_arena_lock_held() {
-	return __lock_mm_plugin_arena.count != 0;
+
+// Used by abort_rescue: longjmp'ing out of a process while it holds an allocator lock
+// would leave the heap/arena locked (and the lock's disabled IRQs off) forever.
+int mm_malloc_lock_held_by_current_proc() {
+	return is_held_by_current_proc(__lock___malloc_recursive_mutex);
+}
+int mm_arena_lock_held_by_current_proc() {
+	return is_held_by_current_proc(__lock_mm_plugin_arena);
+}
+
+// Used by ReadPatchGuiElements (SGI1 on core 1)
+// This ISR must never wait for a lock because Audio (core 0) waits for it to finish, so if it spun on a
+// lock held by a process that audio had preempted, we get a deadlock.
+// Also, SGIs can't be disabled so we can't just disable SGI1 whenever a lower-priority process takes a lock.
+//
+// Only these locks are allowed by CoreProcessor::get_display_text():
+static _LOCK_T const alloc_and_stdio_locks[] = {
+	&__lock___malloc_recursive_mutex,
+	&__lock_mm_plugin_arena,
+	&__lock___sfp_recursive_mutex, // for printf()
+};
+
+int mm_try_lock_alloc_and_stdio() {
+	// Try to get all the locks: if not, then release them and return failure
+	for (unsigned i = 0; i < std::size(alloc_and_stdio_locks); i++) {
+		if (!__retarget_lock_try_acquire_recursive(alloc_and_stdio_locks[i])) {
+			while (i-- > 0)
+				__retarget_lock_release_recursive(alloc_and_stdio_locks[i]);
+			return 0;
+		}
+	}
+	return 1;
+}
+
+void mm_unlock_alloc_and_stdio() {
+	for (unsigned i = std::size(alloc_and_stdio_locks); i-- > 0;)
+		__retarget_lock_release_recursive(alloc_and_stdio_locks[i]);
 }
 
 struct __lock __lock___tz_mutex;
@@ -117,13 +152,11 @@ static IrqList disable_higher_priority_irqs(MetaModule::Processes cur_proc) {
 		}
 	}
 
-	if (cur_proc == MetaModule::Processes::Core1AsyncThread || cur_proc == MetaModule::Processes::Core1Main) {
-		// Disable ReadPatchGuiElements
-		if (mdrivlib::InterruptControl::is_enabled_irq(SGI1_IRQn)) {
-			mdrivlib::InterruptControl::disable_irq(SGI1_IRQn);
-			disabled.push_back(SGI1_IRQn);
-		}
-	}
+	// Note:
+	// ReadPatchGuiElements (SGI1) can interrupt Core1Main and Core1AsyncThread, but it isn't disabled here
+	// because SGIs can't be disabled on the GIC-400.
+	// Instead the SGI1 handler only runs if it can take all the locks, which is functionally the same
+	// as disabling it
 
 	return disabled;
 }

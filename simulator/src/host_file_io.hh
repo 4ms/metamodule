@@ -22,15 +22,6 @@ struct HostFileIO {
 
 		std::cout << "Scanning " << _root_dir << " for " << extension << " files...\n";
 
-		std::error_code cp_ec;
-		fs::current_path(_root_dir, cp_ec);
-		if (cp_ec) {
-			std::cout << "Error: cannot access " << _root_dir << ": " << cp_ec.message() << "\n";
-			return false;
-		}
-
-		fs::path full_path{"."};
-
 		try {
 			for (const auto &entry : fs::directory_iterator(_root_dir)) {
 				auto fn = entry.path();
@@ -52,18 +43,7 @@ struct HostFileIO {
 	bool foreach_dir_entry(const std::string_view path, auto action) {
 		namespace fs = std::filesystem;
 
-		fs::current_path(_root_dir);
-
-		std::string f_path;
-
-		if (path == "") {
-			f_path = ".";
-		} else if (path.starts_with("/")) {
-			f_path = std::string(".").append(path);
-		} else {
-			f_path = path;
-		}
-		fs::path full_path{f_path};
+		auto full_path = normalize_path(path);
 
 		// std::cout << "HostFileIO: foreach_dir_entry() in " << full_path << "\n";
 
@@ -128,7 +108,8 @@ struct HostFileIO {
 
 		// std::cout << "HostFileIO: delete " << filepath << "\n";
 
-		return std::filesystem::remove(filepath) > 0;
+		std::error_code ec;
+		return std::filesystem::remove(filepath, ec);
 	}
 
 	uint64_t get_file_size(std::string_view filename) {
@@ -159,25 +140,25 @@ struct HostFileIO {
 		//TODO?
 	}
 
-	// converts native filesystem timestamp to MM 32-bit timestamp
-	uint32_t convert_timestamp(std::string const &filepath) {
-		auto tm = std::filesystem::last_write_time(filepath);
+	// converts native filesystem timestamp to MM 32-bit timestamp. Returns 0 if the file doesn't exist.
+	uint32_t convert_timestamp(std::filesystem::path const &filepath) {
+		std::error_code ec;
+		auto tm = std::filesystem::last_write_time(filepath, ec);
+		if (ec)
+			return 0;
 
 		// returns unix timestamp (seconds since 1/1/1970)
 		return std::chrono::duration_cast<std::chrono::seconds>(tm.time_since_epoch()).count();
 	}
 
-	std::string normalize_path(std::string_view filename) {
-		// Interpret "/" root dir as _patch_dir
-		std::filesystem::current_path(_root_dir);
+	// Paths are relative to the volume's root dir, with or without a leading "/".
+	// This doesn't change the process's working dir: that would make a missing root
+	// dir throw, and other relative paths (e.g. --screenshot) resolve into the volume.
+	std::filesystem::path normalize_path(std::string_view filename) {
+		while (filename.starts_with("/"))
+			filename.remove_prefix(1);
 
-		std::string filepath;
-		if (filename.starts_with("/"))
-			filepath = "." + std::string(filename);
-		else
-			filepath = filename;
-
-		return filepath;
+		return _root_dir / filename;
 	}
 
 	std::string_view volname() {
