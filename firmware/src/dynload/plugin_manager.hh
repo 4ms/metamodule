@@ -40,14 +40,22 @@ public:
 				// type-erasure manager (for a plugin's lambda) lives in the plugin's
 				// code. If we did this after erasing/poisoning the code, that manager
 				// call would jump into freed/poisoned memory (an 0xEAFFFFFE "bl ." spin)
-				// and hang -- which is native-plugin-only, since VCV plugins tear down
-				// their create-funcs earlier in ~Plugin.
-				// (For VCV plugins ~Plugin's per-module unregister then finds the brand
-				// already gone and logs a harmless "failed to remove module" warning.)
+				// and hang.
 				if (ModuleFactory::unregisterBrand(name) > 0)
 					pr_dbg("Unregistered brand %s\n", name.data());
 				else
 					pr_dbg("Failed to unregister brand %s\n", name.data());
+
+				// Get the location of the code
+				auto plug = std::next(loaded_plugin_list.begin(), i);
+
+				// Delete a VCV plugin's Models while its code is still loaded, too: they're the plugin's own
+				// subclasses (rack::createModel()), so their destructors and vtables are in its code. ~Plugin would
+				// otherwise delete them when the list entry is erased below, after the code has been overwritten
+				// (and freed): a jump to the fill pattern.
+				for (auto *model : plug->rack_plugin.models)
+					delete model;
+				plug->rack_plugin.models.clear();
 
 				// Mirror of the .init_array constructors run at load time
 				run_fini_array(plugin);
@@ -68,13 +76,11 @@ public:
 					ramdisk.delete_file(file);
 				}
 
-				// Get the location of the code
-				auto plug = std::next(loaded_plugin_list.begin(), i);
 				auto code = std::span<uint32_t>(reinterpret_cast<uint32_t *>(plug->code.data()), plug->code.size() / 4);
 
 				// Fill the code with an infinite loop while it's still ours (so a stale call into it hangs
 				// there, instead of running whatever is allocated there next), then free it
-#if defined(CORE_CA35)
+#if defined(__aarch64__)
 				constexpr uint32_t BranchToSelf = 0x14000000; // AArch64 b .
 #else
 				constexpr uint32_t BranchToSelf = 0xEAFFFFFE; // ARM b .
