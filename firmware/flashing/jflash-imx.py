@@ -86,11 +86,17 @@ def reset_board(host, port):
     targets = ocd.cmd('target names').split()
     ahb = next((t for t in targets if t.endswith('.ahb')), None)
     if ahb:
-        ocd.cmd(f'{ahb} mwh {WDOG1_WCR:#x} 0')
+        # The write's own reply can be empty even when it fails: check the AP can read first
+        probe = ocd.cmd(f'{ahb} read_memory {WDOG1_WCR:#x} 16 1')
+        reply = probe if 'fail' in probe.lower() else ocd.cmd(f'{ahb} mwh {WDOG1_WCR:#x} 0')
     else:
         # No AHB access port: through a halted A53 (physical address: whatever MMU setup it has)
         ocd.cmd('halt')
-        ocd.cmd(f'mwh phys {WDOG1_WCR:#x} 0')
+        reply = ocd.cmd(f'mwh phys {WDOG1_WCR:#x} 0')
+    if 'fail' in reply.lower() or 'error' in reply.lower():
+        # Don't go on: the keys and the command would go to whatever is running instead of U-Boot
+        sys.exit(f'OpenOCD couldn\'t reset the board ({reply.strip()}): restart OpenOCD, or reset the board '
+                 'by hand and run this with --no-reset')
     print('Reset the board (watchdog, over OpenOCD)')
 
 
