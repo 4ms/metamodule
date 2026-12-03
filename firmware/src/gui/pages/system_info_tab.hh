@@ -15,7 +15,7 @@
 #include <cstdio>
 
 #if !defined(SIMULATOR)
-#include "core_a7/m4_stack_usage.hh"
+#include "core_intercom/copro_stack_usage.hh"
 #include "memory/plugin_arena.hh"
 #include <malloc.h>
 #endif
@@ -168,8 +168,11 @@ struct InfoTab : SystemMenuTab {
 				PluginArena::claimed_bytes(),
 				PluginArena::peak_bytes());
 
-		auto m4_stack = m4_stack_usage();
-		pr_info("M4 stack: %u bytes unused (high-water %u of %u)\n", m4_stack.unused, m4_stack.used, m4_stack.total);
+		auto copro_stack = copro_stack_usage();
+		pr_info("Coprocessor stack: %u bytes unused (high-water %u of %u)\n",
+				copro_stack.unused,
+				copro_stack.used,
+				copro_stack.total);
 
 		memory_used = std::round(mi.uordblks / (1024 * 1024));
 
