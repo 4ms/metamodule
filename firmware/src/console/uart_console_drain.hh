@@ -2,7 +2,7 @@
 #include "conf/hsem_conf.hh"
 #include "console/console_buffer_reader.hh"
 #include "console/console_routing.hh"
-#include "console/uart_log.hh"
+#include "console/mp1_uart_log.hh"
 #include "drivers/hsem.hh"
 #include "drivers/rcc.hh"
 #include <cstdio>
@@ -21,7 +21,7 @@ class UartConsoleDrain {
 public:
 	UartConsoleDrain(std::array<ConcurrentBuffer *, ConsoleBufferReader::NumBuffers> buffers)
 		: reader{buffers} {
-		UartLog::init();
+		Mp1UartLog::init();
 		init_dma();
 	}
 
@@ -40,7 +40,7 @@ public:
 			reader.resync();
 		}
 
-		auto uart = UartLog::uart_regs();
+		auto uart = Mp1UartLog::uart_regs();
 
 		poll_rx(uart);
 
@@ -126,7 +126,7 @@ private:
 			;
 		clear_dma_flags();
 
-		DMA1_Stream1->PAR = reinterpret_cast<uint32_t>(&UartLog::uart_regs()->TDR);
+		DMA1_Stream1->PAR = reinterpret_cast<uint32_t>(&Mp1UartLog::uart_regs()->TDR);
 		// Byte-wise, memory-increment, memory-to-peripheral, direct mode.
 		// Bit 20 (TRBUFF, reserved in RM0436 but implemented): alternate
 		// REQ/ACK protocol, required on UART streams or else the stream can
@@ -142,7 +142,7 @@ private:
 
 		// UART7 raises a DMA request whenever its TX FIFO has room. Harmless
 		// for direct (CPU putchar) writes while the stream is disabled.
-		UartLog::uart_regs()->CR3 |= USART_CR3_DMAT;
+		Mp1UartLog::uart_regs()->CR3 |= USART_CR3_DMAT;
 	}
 
 	void start_dma(const uint8_t *ptr, size_t len) {
