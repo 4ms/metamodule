@@ -175,3 +175,107 @@ TEST_CASE("Push arguments") {
 	CHECK(pwa->args->patch_loc == std::nullopt);
 	CHECK(pwa->args->module_id == std::nullopt);
 }
+
+TEST_CASE("Removing a knob set fixes the knob set ids in the history") {
+	PageList page_list;
+
+	PatchLocHash patch{"patch.yml", Volume::SDCard};
+	PatchLocHash other_patch{"other.yml", Volume::SDCard};
+
+	auto go_back = [&] {
+		REQUIRE(page_list.request_last_page());
+		return *page_list.get_requested_page()->args;
+	};
+
+	SUBCASE("Ids after the removed knob set move down, earlier ones stay") {
+		page_list.request_initial_page(PageId::PatchView, {.patch_loc_hash = patch, .view_knobset_id = 0});
+		page_list.request_new_page(PageId::KnobSetView, {.patch_loc_hash = patch, .view_knobset_id = 3});
+		page_list.request_new_page(PageId::JackMapView, {.patch_loc_hash = patch, .view_knobset_id = 3});
+		page_list.request_new_page(PageId::ModuleView, {.patch_loc_hash = patch, .view_knobset_id = 0});
+
+		// Knob set 1 of 4 is removed
+		page_list.remove_knobset_from_history(patch, 1, 3);
+
+		CHECK(go_back().view_knobset_id == 2);
+		CHECK(page_list.current_page() == PageId::JackMapView);
+
+		CHECK(go_back().view_knobset_id == 2);
+		CHECK(page_list.current_page() == PageId::KnobSetView);
+
+		CHECK(go_back().view_knobset_id == 0);
+		CHECK(page_list.current_page() == PageId::PatchView);
+
+		CHECK_FALSE(page_list.request_last_page());
+	}
+
+	SUBCASE("Pages showing the removed knob set show the one that took its place") {
+		page_list.request_initial_page(PageId::PatchView, {.patch_loc_hash = patch, .view_knobset_id = 1});
+		page_list.request_new_page(PageId::KnobSetView, {.patch_loc_hash = patch, .view_knobset_id = 1});
+		page_list.request_new_page(PageId::KnobMap, {.patch_loc_hash = patch, .view_knobset_id = 1});
+
+		SUBCASE("Not the last knob set") {
+			page_list.remove_knobset_from_history(patch, 1, 2);
+
+			CHECK(go_back().view_knobset_id == 1);
+			CHECK(page_list.current_page() == PageId::KnobSetView);
+			CHECK(go_back().view_knobset_id == 1);
+			CHECK(page_list.current_page() == PageId::PatchView);
+		}
+
+		SUBCASE("The last knob set") {
+			page_list.remove_knobset_from_history(patch, 1, 1);
+
+			CHECK(go_back().view_knobset_id == 0);
+			CHECK(page_list.current_page() == PageId::KnobSetView);
+			CHECK(go_back().view_knobset_id == 0);
+			CHECK(page_list.current_page() == PageId::PatchView);
+		}
+	}
+
+	SUBCASE("KnobMap pages for the removed knob set are dropped") {
+		page_list.request_initial_page(PageId::PatchView, {.patch_loc_hash = patch});
+		page_list.request_new_page(PageId::KnobSetView, {.patch_loc_hash = patch, .view_knobset_id = 1});
+		page_list.request_new_page(PageId::KnobMap, {.patch_loc_hash = patch, .view_knobset_id = 1});
+		page_list.request_new_page(PageId::ModuleView, {.patch_loc_hash = patch, .module_id = 2});
+		page_list.request_new_page(PageId::KnobMap, {.patch_loc_hash = patch, .view_knobset_id = 2});
+		page_list.request_new_page(PageId::ModuleView, {.patch_loc_hash = patch, .module_id = 3});
+
+		page_list.remove_knobset_from_history(patch, 1, 2);
+
+		// The KnobMap page for a later knob set is kept
+		CHECK(go_back().view_knobset_id == 1);
+		CHECK(page_list.current_page() == PageId::KnobMap);
+
+		CHECK(go_back().module_id == 2);
+		CHECK(page_list.current_page() == PageId::ModuleView);
+
+		// The KnobMap page for knob set 1 is skipped
+		CHECK(go_back().view_knobset_id == 1);
+		CHECK(page_list.current_page() == PageId::KnobSetView);
+
+		CHECK(go_back().view_knobset_id == std::nullopt);
+		CHECK(page_list.current_page() == PageId::PatchView);
+	}
+
+	SUBCASE("MIDI maps and other patches are left alone") {
+		page_list.request_initial_page(PageId::KnobSetView, {.patch_loc_hash = other_patch, .view_knobset_id = 2});
+		page_list.request_new_page(PageId::KnobMap, {.patch_loc_hash = other_patch, .view_knobset_id = 0});
+		page_list.request_new_page(PageId::MidiMapView, {.patch_loc_hash = patch});
+		page_list.request_new_page(PageId::KnobMap, {.patch_loc_hash = patch, .view_knobset_id = PatchData::MIDIKnobSet});
+		page_list.request_new_page(PageId::ModuleView, {.patch_loc_hash = patch});
+
+		page_list.remove_knobset_from_history(patch, 0, 2);
+
+		CHECK(go_back().view_knobset_id == PatchData::MIDIKnobSet);
+		CHECK(page_list.current_page() == PageId::KnobMap);
+
+		CHECK(go_back().view_knobset_id == std::nullopt);
+		CHECK(page_list.current_page() == PageId::MidiMapView);
+
+		CHECK(go_back().view_knobset_id == 0);
+		CHECK(page_list.current_page() == PageId::KnobMap);
+
+		CHECK(go_back().view_knobset_id == 2);
+		CHECK(page_list.current_page() == PageId::KnobSetView);
+	}
+}

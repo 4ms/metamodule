@@ -156,6 +156,8 @@ struct PageBase {
 		if (!remove_empty_knobset(*patch, set_id))
 			return false;
 
+		page_list.remove_knobset_from_history(patches.get_view_patch_loc_hash(), set_id, patch->knob_sets.size());
+
 		if (patches.get_playing_patch() == patch) {
 			auto active = knobset_idx_after_removal(page_list.get_active_knobset(), set_id, patch->knob_sets.size());
 			page_list.set_active_knobset(active);
