@@ -32,6 +32,11 @@ struct RemoveMapping {
 	uint32_t set_id{};
 };
 
+// Removes a knob set if it has no mappings (unless it's the only knob set)
+struct RemoveEmptyKnobSet {
+	uint32_t set_id{};
+};
+
 struct AddMidiMap {
 	MappedKnob map;
 };
@@ -112,6 +117,7 @@ using PatchModRequest = std::variant<SetStaticParam,
 									 AddMapping,
 									 ModifyMapping,
 									 RemoveMapping,
+									 RemoveEmptyKnobSet,
 									 AddMidiMap,
 									 ChangeKnobSet,
 									 AddInternalCable,

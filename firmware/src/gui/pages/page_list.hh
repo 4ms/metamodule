@@ -1,10 +1,12 @@
 #pragma once
 #include "page_args.hh"
 #include "patch_file/patch_location.hh"
+#include "patch_play/knobset_removal.hh"
 #include "util/circular_stack.hh"
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace MetaModule
 {
@@ -81,6 +83,35 @@ public:
 		//TODO: could we remove the matching items?
 		_page_history.clear();
 		_page_history.push_back({.page = PageId::MainMenu});
+	}
+
+	// Fixes the knob set ids in the history after a knob set is removed from a patch.
+	// Ids after the removed one move down by one. Pages that referred to the removed
+	// knob set refer to the one that took its place, except for KnobMap pages:
+	// those are dropped because their mapping no longer exists.
+	void remove_knobset_from_history(PatchLocHash patch_loc_hash, uint32_t removed_id, uint32_t num_remaining) {
+		std::vector<PageHistory> kept;
+		kept.reserve(_page_history.size());
+
+		while (auto item = _page_history.pop_back()) {
+			auto &args = item->args;
+
+			// Ids past the end are not knob sets in the patch (e.g. PatchData::MIDIKnobSet)
+			bool is_knobset_in_patch = args.view_knobset_id && *args.view_knobset_id <= num_remaining &&
+									   (!args.patch_loc_hash || *args.patch_loc_hash == patch_loc_hash);
+
+			if (is_knobset_in_patch) {
+				if (item->page == PageId::KnobMap && *args.view_knobset_id == removed_id)
+					continue;
+
+				args.view_knobset_id = knobset_idx_after_removal(*args.view_knobset_id, removed_id, num_remaining);
+			}
+
+			kept.push_back(*item);
+		}
+
+		for (auto it = kept.rbegin(); it != kept.rend(); ++it)
+			_page_history.push_back(*it);
 	}
 
 	// Go to a new page but don't push the current one into history

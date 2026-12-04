@@ -397,6 +397,10 @@ struct ModuleViewPage : PageBase {
 							   patch->remove_mapping(mod.set_id, mod.map);
 							   refresh = true;
 						   },
+						   [&, this](RemoveEmptyKnobSet &mod) {
+							   remove_empty_view_knobset(mod.set_id);
+							   refresh = true;
+						   },
 						   [&, this](SetModuleBypass &mod) {
 							   patch->set_module_bypassed(mod.module_id, mod.bypassed);
 							   refresh = true;
@@ -562,7 +566,8 @@ private:
 	void handle_encoder_back_removal();
 	const DrawnElement *get_highlighted_element();
 	void remove_nonmidi_mappings(uint16_t module_id, uint16_t param_id);
-	void remove_mappings(uint16_t module_id, uint16_t param_id, unsigned target_knobset);
+	// Returns true if any mappings were found
+	bool remove_mappings(uint16_t module_id, uint16_t param_id, unsigned target_knobset);
 	void perform_knob_assign(uint16_t knob_id, const DrawnElement *element);
 	void perform_midi_assign(uint16_t midi_id, const DrawnElement *element);
 	void perform_jack_assign(const DrawnElement *element, ElementType jack_type);

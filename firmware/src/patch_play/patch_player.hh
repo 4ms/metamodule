@@ -223,6 +223,7 @@ public:
 	void add_mapped_knob(uint32_t knobset_id, const MappedKnob &map);
 	void edit_mapped_knob(uint32_t knobset_id, const MappedKnob &map);
 	void remove_mapped_knob(uint32_t knobset_id, const MappedKnob &map);
+	void remove_empty_knob_set(uint32_t knobset_id);
 	void add_midi_mapped_knob(const MappedKnob &map);
 	void add_internal_cable(Jack in, Jack out);
 	void add_injack_mapping(uint32_t panel_jack_id, Jack jack);

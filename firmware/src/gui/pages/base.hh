@@ -14,6 +14,7 @@
 #include "patch_file/change_checker.hh"
 #include "patch_file/file_storage_proxy.hh"
 #include "patch_file/open_patch_manager.hh"
+#include "patch_play/knobset_removal.hh"
 #include "patch_play/patch_mod_queue.hh"
 #include "patch_play/patch_playloader.hh"
 #include "user_settings/settings.hh"
@@ -147,6 +148,29 @@ struct PageBase {
 		} else {
 			return false;
 		}
+	}
+
+	// Removes a knob set from the view patch if it has no mappings.
+	// The caller is responsible for telling the patch player to do the same.
+	bool remove_empty_view_knobset(uint32_t set_id) {
+		auto patch = patches.get_view_patch();
+		if (!patch)
+			return false;
+
+		std::string name = patch->valid_knob_set_name(set_id);
+
+		if (!remove_empty_knobset(*patch, set_id))
+			return false;
+
+		page_list.remove_knobset_from_history(patches.get_view_patch_loc_hash(), set_id, patch->knob_sets.size());
+
+		if (patches.get_playing_patch() == patch) {
+			auto active = knobset_idx_after_removal(page_list.get_active_knobset(), set_id, patch->knob_sets.size());
+			page_list.set_active_knobset(active);
+		}
+
+		notify_queue.put({"Removed empty Knob Set \"" + name + "\"", Notification::Priority::Info, 1500});
+		return true;
 	}
 
 	// Some pages call this periodically
