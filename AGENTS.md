@@ -38,7 +38,7 @@ Run these from `firmware/`.
 - A crashing plugin logs `[abort] <kind>: pc ... addr ... fsr ...` and fails to load instead of hanging (`firmware/system/abort_rescue.cc`). Per-core fault breadcrumbs are in `mm_abort_fault_info`.
 - Plugins load at a different address each boot. Recompute the load base from the logged pc before running `arm-none-eabi-addr2line` on a plugin's debug `.so`; a stale base gives a plausible but fictional backtrace.
 - Plugin widget constructors can run with `module == nullptr`. Ported code that dereferences `getParamQuantity()` and similar without a null check crashes at plugin load.
-- Any DMA stream serving a UART on the MP15 needs the undocumented `TRBUFF` bit (`DMA_SxCR` bit 20) or it can lock up under concurrent DMA traffic. See `firmware/src/console/uart_console_drain.hh`.
+- Any DMA stream serving a UART on the MP15 needs the undocumented `TRBUFF` bit (`DMA_SxCR` bit 20) or it can lock up under concurrent DMA traffic. See `firmware/src/core_m4/uart_console_drain.hh`.
 - Functions that plugins call must be in the plugin API symbol list, `firmware/metamodule-plugin-sdk/api-symbols.txt` (inside the SDK submodule). `make new-api-sym-list` regenerates it by scanning the export libraries; symbols the scan can't find go in `firmware/flashing/api-keep-list.txt`.
 
 ## Coding Style & Naming Conventions

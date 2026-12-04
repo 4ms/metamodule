@@ -8,8 +8,8 @@ struct ConcurrentBuffer;
 namespace MetaModule
 {
 
-// Console log output for all cores. Each target implements it (MP1: console/uart_log.cc, with the
-// UART and DMA details in console/mp1_uart_log.hh).
+// Console log output for all cores. Each target implements it (MP1: core_a7/uart_log.cc, with the
+// UART and DMA details in core_a7/mp1_uart_log.hh).
 //
 // Each core starts in Direct mode: printf() writes synchronously to the UART.
 // During startup each core switches itself to Buffered mode (use_buffer()):

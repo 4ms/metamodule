@@ -2,7 +2,7 @@
 #include "conf/hsem_conf.hh"
 #include "console/console_buffer_reader.hh"
 #include "console/console_routing.hh"
-#include "console/mp1_uart_log.hh"
+#include "core_a7/mp1_uart_log.hh"
 #include "drivers/hsem.hh"
 #include "drivers/rcc.hh"
 #include <cstdio>

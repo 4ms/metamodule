@@ -11,7 +11,7 @@ namespace MetaModule
 //
 // Direct writes are blocking, and shared between the cores via a hardware semaphore.
 // Buffered writes go through console/console_buffer_writer.hh, and the M4 drains all the buffers
-// (console/uart_console_drain.hh).
+// (core_m4/uart_console_drain.hh).
 struct Mp1UartLog {
 private:
 	static inline mdrivlib::LazyUart<LogUartConfig> log_uart;

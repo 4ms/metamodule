@@ -10,7 +10,7 @@ namespace MetaModule
 
 // Writes one core's console output into its ConcurrentBuffer (UartLog::use_buffer()), for one core
 // to drain (console/console_buffer_reader.hh). IrqGuard masks the core's interrupts while it exists.
-// (MP1: console/uart_log.cc)
+// (MP1: core_a7/uart_log.cc)
 //
 // All of a core's writers (main loop, interrupts) are nested, never concurrent, so interrupts are
 // only masked to reserve the bytes and to publish them, not during the copy. Only the outermost
