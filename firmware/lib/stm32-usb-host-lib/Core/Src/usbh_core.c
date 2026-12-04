@@ -245,6 +245,9 @@ static USBH_StatusTypeDef DeInitStateMachine(USBH_HandleTypeDef *phost)
   phost->device.speed = (uint8_t)USBH_SPEED_FULL;
   phost->device.RstCnt = 0U;
   phost->device.EnumCnt = 0U;
+  phost->device.hub_addr = 0U;
+  phost->device.hub_port = 0U;
+  phost->device.hub_speed = 0U;
 
   /* Reset the device struct */
   USBH_memset(&phost->device.CfgDesc_Raw, 0, sizeof(phost->device.CfgDesc_Raw));
@@ -475,6 +478,53 @@ USBH_StatusTypeDef USBH_ReEnumerate(USBH_HandleTypeDef *phost)
 
 
 /**
+  * @brief  USBH_EnumerateBehindHub
+  *         4ms: enumerates the device on a hub's port, in place of the hub (one device behind a hub: see
+  *         usb/hub_host.hh). The hub's class calls it once it has reset that port: the state machine then enumerates
+  *         the device through the hub, at the default address, and selects its class, as it does for a device on the
+  *         root port. The hub's class stops being the active one, without its DeInit: it keeps its own pipes.
+  * @param  phost: Host Handle
+  * @param  hub_addr: the hub's address
+  * @param  hub_port: the hub's port the device is on
+  * @param  hub_speed: the hub's speed (USBH_SpeedTypeDef)
+  * @param  speed: the device's speed, as the hub reported it (USBH_SpeedTypeDef)
+  * @retval USBH Status
+  */
+USBH_StatusTypeDef USBH_EnumerateBehindHub(USBH_HandleTypeDef *phost, uint8_t hub_addr, uint8_t hub_port,
+                                           uint8_t hub_speed, uint8_t speed)
+{
+  /* HOST_DEV_ATTACHED allocates and opens them again, for the new device */
+  (void)USBH_FreePipe(phost, phost->Control.pipe_in);
+  (void)USBH_FreePipe(phost, phost->Control.pipe_out);
+
+  phost->pActiveClass = NULL;
+
+  phost->EnumState = ENUM_IDLE;
+  phost->RequestState = CMD_SEND;
+  phost->Control.state = CTRL_SETUP;
+  phost->Control.pipe_size = USBH_MPS_DEFAULT;
+  phost->Control.errorcount = 0U;
+
+  phost->device.address = USBH_ADDRESS_DEFAULT;
+  phost->device.speed = speed;
+  phost->device.EnumCnt = 0U;
+  phost->device.current_interface = 0U;
+  phost->device.hub_addr = hub_addr;
+  phost->device.hub_port = hub_port;
+  phost->device.hub_speed = hub_speed;
+
+  USBH_memset(&phost->device.CfgDesc_Raw, 0, sizeof(phost->device.CfgDesc_Raw));
+  USBH_memset(&phost->device.Data, 0, sizeof(phost->device.Data));
+  USBH_memset(&phost->device.DevDesc, 0, sizeof(phost->device.DevDesc));
+  USBH_memset(&phost->device.CfgDesc, 0, sizeof(phost->device.CfgDesc));
+
+  phost->gState = HOST_DEV_ATTACHED;
+
+  return USBH_OK;
+}
+
+
+/**
   * @brief  USBH_Process
   *         Background process of the USB Core.
   * @param  phost: Host Handle
@@ -507,6 +557,12 @@ USBH_StatusTypeDef USBH_Process(USBH_HandleTypeDef *phost)
         /* Make sure to start with Default address */
         phost->device.address = USBH_ADDRESS_DEFAULT;
         phost->Timeout = 0U;
+
+        /* 4ms: what's attached is on the root port (an enumeration behind a hub that failed resets the root port,
+           and so the hub, and starts again from it) */
+        phost->device.hub_addr = 0U;
+        phost->device.hub_port = 0U;
+        phost->device.hub_speed = 0U;
 
 #if (USBH_USE_OS == 1U)
         phost->os_msg = (uint32_t)USBH_PORT_EVENT;
@@ -569,7 +625,11 @@ USBH_StatusTypeDef USBH_Process(USBH_HandleTypeDef *phost)
       /* Wait for 100 ms after Reset */
       USBH_Delay(100U);
 
-      phost->device.speed = (uint8_t)USBH_LL_GetSpeed(phost);
+      /* 4ms: behind a hub, it's the speed the hub reported (USBH_EnumerateBehindHub) */
+      if (phost->device.hub_addr == 0U)
+      {
+        phost->device.speed = (uint8_t)USBH_LL_GetSpeed(phost);
+      }
 
       phost->gState = HOST_ENUMERATION;
 
@@ -905,6 +965,12 @@ static void USBH_StoreDevString(uint8_t *dst, const uint8_t *src)
   dst[i] = 0U;
 }
 
+/* 4ms: the address SetAddress gives the device: after the hub's, for a device behind a hub */
+static uint8_t USBH_NewDeviceAddress(USBH_HandleTypeDef *phost)
+{
+  return (phost->device.hub_addr != 0U) ? (uint8_t)(phost->device.hub_addr + 1U) : (uint8_t)USBH_DEVICE_ADDRESS;
+}
+
 /**
   * @brief  USBH_HandleEnum
   *         This function includes the complete enumeration process
@@ -1007,11 +1073,12 @@ static USBH_StatusTypeDef USBH_HandleEnum(USBH_HandleTypeDef *phost)
 
     case ENUM_SET_ADDR:
       /* set address */
-      ReqStatus = USBH_SetAddress(phost, USBH_DEVICE_ADDRESS);
+      /* 4ms: a device behind a hub gets the address after the hub's */
+      ReqStatus = USBH_SetAddress(phost, USBH_NewDeviceAddress(phost));
       if (ReqStatus == USBH_OK)
       {
         USBH_Delay(2U);
-        phost->device.address = USBH_DEVICE_ADDRESS;
+        phost->device.address = USBH_NewDeviceAddress(phost);
 
         /* user callback for device address assigned */
         USBH_UsrLog("Address (#%d) assigned.", phost->device.address);

@@ -448,6 +448,12 @@ typedef struct
      them; we persist them here so the app can report the attached device. */
   uint8_t                           Manufacturer[64];
   uint8_t                           Product[64];
+  /* 4ms: a device behind a hub (USBH_EnumerateBehindHub, for usb/hub_host.hh). hub_addr is the hub's address, or 0
+     for a device on the root port. hub_port is the hub's port the device is on, and hub_speed the hub's speed (the
+     host controller needs them to reach a full or low speed device behind a high speed hub). */
+  uint8_t                           hub_addr;
+  uint8_t                           hub_port;
+  uint8_t                           hub_speed;
 } USBH_DeviceTypeDef;
 
 struct _USBH_HandleTypeDef;
