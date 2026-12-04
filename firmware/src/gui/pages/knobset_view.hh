@@ -83,6 +83,9 @@ struct KnobSetViewPage : PageBase {
 
 		update_active_status();
 
+		// Only jump to the active knob set if it changes while we're on this page
+		last_known_active_knobset = page_list.get_active_knobset();
+
 		patch = patches.get_view_patch();
 
 		if (patch->knob_sets.size() > 1) {
