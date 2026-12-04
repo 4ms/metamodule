@@ -94,9 +94,19 @@ USBH_StatusTypeDef USBH_LL_OpenPipe(USBH_HandleTypeDef *phost,
 									uint8_t speed,
 									uint8_t ep_type,
 									uint16_t mps) {
-	if (HAL_HCD_HC_Init((HCD_HandleTypeDef *)phost->pData, pipe, epnum, dev_address, speed, ep_type, mps) != HAL_OK)
-		return USBH_FAIL;
-	return USBH_OK;
+	auto hhcd = (HCD_HandleTypeDef *)phost->pData;
+	auto const &dev = phost->device;
+
+	// A full or low speed device behind a high speed hub (usb/hub_host.hh) is reached through the hub's transaction
+	// translator. Behind a full speed hub, everything is full speed, through the root port's, as without a hub.
+	// (The hub's own pipes have its address.)
+	bool behind_hub = dev.hub_addr != 0 && dev_address != dev.hub_addr;
+	bool via_hub_tt = behind_hub && dev.hub_speed == USBH_SPEED_HIGH && speed != USBH_SPEED_HIGH;
+
+	auto res = via_hub_tt ?
+				   HAL_HCD_HC_InitTT(hhcd, pipe, epnum, dev_address, speed, ep_type, mps, dev.hub_addr, dev.hub_port) :
+				   HAL_HCD_HC_Init(hhcd, pipe, epnum, dev_address, speed, ep_type, mps);
+	return res == HAL_OK ? USBH_OK : USBH_FAIL;
 }
 
 USBH_StatusTypeDef USBH_LL_ClosePipe(USBH_HandleTypeDef *phost, uint8_t pipe) {

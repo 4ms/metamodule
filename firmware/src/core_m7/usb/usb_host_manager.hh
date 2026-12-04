@@ -1,6 +1,7 @@
 #pragma once
 #include "drivers/interrupt.hh"
 #include "drivers/usb_hcd.h"
+#include "hub_host.hh"
 #include "midi_host.hh"
 #include "msc_host.hh"
 #include "pr_dbg.hh"
@@ -17,15 +18,18 @@ void usbh_print_hc_stats();
 //   (core_m7/usb/usb_manager.hh). So start() and vbus_off() don't touch VBUS.
 // - init_hhcd(): the EHCI driver's settings.
 // - read_port_status(): EHCI's PORTSC1 (CCS, bit 0, is the connect status, as the DWC2's HPRT's PCSTS).
+// - One device behind a hub (usb/hub_host.hh), which the EHCI driver can reach (usbh_conf.cc).
 class UsbHostManager {
 private:
 	USBH_HandleTypeDef usbhost{};
 	MidiHost midi_host{usbhost};
 	MSCHost msc_host{usbhost, MetaModule::Volume::USB};
+	MetaModule::HubHost hub_host{usbhost};
 
 	// For access in C-style callback:
 	static inline MidiHost *_midihost_instance;
 	static inline MSCHost *_mschost_instance;
+	static inline MetaModule::HubHost *_hubhost_instance;
 
 public:
 	static inline HCD_HandleTypeDef hhcd;
@@ -37,6 +41,7 @@ public:
 		}
 		_midihost_instance = &midi_host;
 		_mschost_instance = &msc_host;
+		_hubhost_instance = &hub_host;
 	}
 
 	void init() {
@@ -63,6 +68,7 @@ public:
 		}
 		midi_host.init();
 		msc_host.init();
+		hub_host.init();
 
 		auto err = USBH_Start(&usbhost);
 		if (err != USBH_OK)
@@ -115,6 +121,7 @@ public:
 
 	void process() {
 		USBH_Process(&usbhost);
+		hub_host.process();
 		midi_host.process();
 		usbh_print_hc_stats();
 	}
@@ -194,8 +201,12 @@ public:
 					_midihost_instance->disconnect();
 				else if (connected_classcode == USB_MSC_CLASS)
 					_mschost_instance->disconnect();
-				else if (connected_classcode != 0xFF) // 0xFF: no class was active (e.g. a bounce during attach)
+				else if (connected_classcode == MetaModule::HubHost::HubClassCode) {
+					// The hub, before a device behind it was enumerated
+				} else if (connected_classcode != 0xFF) // 0xFF: no class was active (e.g. a bounce during attach)
 					pr_warn("Unknown disconnected class code %d\n", connected_classcode);
+				// The hub (whatever was active): a device behind it is gone too
+				_hubhost_instance->disconnect();
 				connected_classcode = 0xFF;
 				connected_device = {};
 				device_info_seq++;
