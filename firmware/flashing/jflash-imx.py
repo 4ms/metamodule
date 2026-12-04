@@ -115,12 +115,19 @@ def park_m7(ocd, ahb, m7):
         write_words(ahb, SRC_M7RCR, [rcr | 0b10])
         time.sleep(0.05)
 
-    ocd.cmd(f'{m7} arp_examine')  # Needed once after OpenOCD starts, harmless after
-    ocd.cmd(f'{m7} arp_halt')
-    ocd.cmd(f'{m7} arp_waitstate halted 500')
-    write_words(m7, 0, M7_PARK)
-    if read_words(m7, 0, len(M7_PARK)) != M7_PARK:
-        print('Warning: couldn\'t park the M7 (U-Boot may stall while the M7 uses the SD card)')
+    # (Right after OpenOCD starts, the first try can fail: the M7's examination is deferred until then)
+    replies = []
+    for _ in range(3):
+        replies = [ocd.cmd(f'{m7} arp_examine'),  # Needed once after OpenOCD starts, harmless after
+                   ocd.cmd(f'{m7} arp_halt'),
+                   ocd.cmd(f'{m7} arp_waitstate halted 500')]
+        write_words(m7, 0, M7_PARK)
+        if read_words(m7, 0, len(M7_PARK)) == M7_PARK:
+            break
+        time.sleep(0.1)
+    else:
+        print('Warning: couldn\'t park the M7 (U-Boot may stall while the M7 uses the SD card). OpenOCD said: '
+              + ' / '.join(r.strip() for r in replies if r.strip()))
     write_words(ahb, SRC_M7RCR, [rcr | 0b01])
 
 
