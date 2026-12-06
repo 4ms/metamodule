@@ -35,7 +35,7 @@ public:
 	int gets(FIL *fil, std::span<char> data);
 	int puts(FIL *fil, std::string_view data);
 
-	bool unlink(std::string_view path);
+	FRESULT unlink(std::string_view path);
 	bool rename(std::string_view old_path, std::string_view new_path);
 	bool utime(std::string_view path, uint32_t timestamp);
 
