@@ -98,8 +98,11 @@ struct FullscreenGraphicPage : PageBase {
 				}
 			}
 
-			// Now free the buffer and hide the canvas
-			dyn_drawer->blur();
+			// Now free the buffer and hide the canvas: the destructor releases the displays.
+			// Don't keep the drawer: if prepare_focus() returns early next time, update()
+			// would keep drawing displays the module was told to hide.
+			dyn_drawer.reset();
+			dynamic_elements_prepared = false;
 		}
 	}
 
