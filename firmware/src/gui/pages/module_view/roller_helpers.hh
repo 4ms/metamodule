@@ -19,7 +19,7 @@ inline bool is_light_only(DrawnElement const &drawn_el) {
 											(gui_el.count.num_outputs == 0) && (gui_el.count.num_inputs == 0);
 								 },
 								 [](DynamicGraphicDisplay const &el) {
-									 if (el.width_mm < 5 && el.height_mm < 5) {
+									 if (el.width_mm < 6 && el.height_mm < 6) {
 										 pr_trace("Disabled full-screen for DynamicGraphicDisplay size %f x %f\n",
 												  el.width_mm,
 												  el.height_mm);
