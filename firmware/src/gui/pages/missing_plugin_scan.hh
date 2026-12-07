@@ -67,6 +67,11 @@ struct MissingPluginScanner {
 
 		this->completion_callback = completed_cb;
 		this->patch = patch;
+		// Without a group to return to, closing the popup would leave the encoder on its hidden buttons
+		if (!parent_group) {
+			if (auto indev = lv_indev_get_next(nullptr))
+				parent_group = indev->group;
+		}
 		this->parent_group = parent_group;
 	}
 
@@ -121,6 +126,12 @@ struct MissingPluginScanner {
 	void hide() {
 		missing_plugin_popup.hide();
 		lv_hide(waitspinner);
+	}
+
+	// Back button: answer the popup as Cancel would ("Load missing plugins?"), or OK ("Not found"),
+	// so whatever started the scan still finishes (e.g. reloading a patch file that changed on disk)
+	void cancel() {
+		missing_plugin_popup.cancel();
 	}
 
 private:

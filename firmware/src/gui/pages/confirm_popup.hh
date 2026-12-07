@@ -113,6 +113,13 @@ struct ConfirmPopup {
 		return visible;
 	}
 
+	// Answer the popup as its Cancel button would, or as OK if that's the only button
+	void cancel() {
+		if (callback)
+			callback(lv_obj_has_flag(cancel_button, LV_OBJ_FLAG_HIDDEN) ? 1 : 0);
+		hide();
+	}
+
 	static void button_callback(lv_event_t *event) {
 		if (!event || !event->user_data)
 			return;

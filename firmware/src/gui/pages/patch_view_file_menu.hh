@@ -84,10 +84,6 @@ struct PatchViewFileMenu {
 			confirm_popup.hide();
 			hide_menu();
 
-		} else if (missing_plugins.is_visible()) {
-			missing_plugins.hide();
-			hide_menu();
-
 		} else if (midi_pc_dialog.is_visible()) {
 			midi_pc_dialog.hide();
 
