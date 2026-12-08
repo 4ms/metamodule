@@ -479,11 +479,11 @@ USBH_StatusTypeDef USBH_ReEnumerate(USBH_HandleTypeDef *phost)
 
 /**
   * @brief  USBH_EnumerateBehindHub
-  *         4ms: enumerates the device on a hub's port, in place of the hub (one device behind a hub: see
-  *         usb/hub_host.hh). The hub's class calls it once it has reset that port: the state machine then enumerates
-  *         the device through the hub, at the default address, and selects its class, as it does for a device on the
-  *         root port. The hub's class stops being the active one, without its DeInit: it keeps its own pipes.
-  * @param  phost: Host Handle
+  *         4ms: enumerates the device on a hub's port, on a child handle (hub_child: see usb/hub_host.hh). The hub's
+  *         class calls it once it has reset that port: the child's state machine then enumerates the device through
+  *         the hub, at the default address, and selects its class, as it does for a device on the root port. The
+  *         child handle must be idle (after USBH_Init, or after a disconnection was processed).
+  * @param  phost: the child's Host Handle
   * @param  hub_addr: the hub's address
   * @param  hub_port: the hub's port the device is on
   * @param  hub_speed: the hub's speed (USBH_SpeedTypeDef)
@@ -512,6 +512,10 @@ USBH_StatusTypeDef USBH_EnumerateBehindHub(USBH_HandleTypeDef *phost, uint8_t hu
   phost->device.hub_addr = hub_addr;
   phost->device.hub_port = hub_port;
   phost->device.hub_speed = hub_speed;
+
+  /* Connected until the hub says otherwise (USBH_LL_Disconnect): classes check it (e.g. the MSC's reads) */
+  phost->device.is_connected = 1U;
+  phost->device.is_disconnected = 0U;
 
   USBH_memset(&phost->device.CfgDesc_Raw, 0, sizeof(phost->device.CfgDesc_Raw));
   USBH_memset(&phost->device.Data, 0, sizeof(phost->device.Data));
@@ -545,7 +549,9 @@ USBH_StatusTypeDef USBH_Process(USBH_HandleTypeDef *phost)
   {
     case HOST_IDLE :
 
-      if ((phost->device.is_connected) != 0U)
+      /* 4ms: a hub's child handle waits for the hub (USBH_EnumerateBehindHub). (Its enumeration retries come back
+         here: the hub sees that, and starts again from the hub's port.) */
+      if (((phost->device.is_connected) != 0U) && (phost->hub_child == 0U))
       {
         USBH_UsrLog("USB Device Connected");
 
@@ -557,12 +563,6 @@ USBH_StatusTypeDef USBH_Process(USBH_HandleTypeDef *phost)
         /* Make sure to start with Default address */
         phost->device.address = USBH_ADDRESS_DEFAULT;
         phost->Timeout = 0U;
-
-        /* 4ms: what's attached is on the root port (an enumeration behind a hub that failed resets the root port,
-           and so the hub, and starts again from it) */
-        phost->device.hub_addr = 0U;
-        phost->device.hub_port = 0U;
-        phost->device.hub_speed = 0U;
 
 #if (USBH_USE_OS == 1U)
         phost->os_msg = (uint32_t)USBH_PORT_EVENT;
@@ -965,10 +965,12 @@ static void USBH_StoreDevString(uint8_t *dst, const uint8_t *src)
   dst[i] = 0U;
 }
 
-/* 4ms: the address SetAddress gives the device: after the hub's, for a device behind a hub */
+/* 4ms: the address SetAddress gives the device. Behind a hub, one per hub port, after the hub's (each device behind
+   the hub has its own handle, and they're all on the bus at once). */
 static uint8_t USBH_NewDeviceAddress(USBH_HandleTypeDef *phost)
 {
-  return (phost->device.hub_addr != 0U) ? (uint8_t)(phost->device.hub_addr + 1U) : (uint8_t)USBH_DEVICE_ADDRESS;
+  return (phost->device.hub_addr != 0U) ? (uint8_t)(phost->device.hub_addr + phost->device.hub_port)
+                                        : (uint8_t)USBH_DEVICE_ADDRESS;
 }
 
 /**

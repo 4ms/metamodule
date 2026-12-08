@@ -16,6 +16,7 @@
 class MidiHost {
 	MidiStreamingHandle MSHandle;
 	USBH_HandleTypeDef &usbhost;
+	USBH_HandleTypeDef *device_host = &usbhost; // the handle the device is on (connect())
 	USBH_ClassTypeDef midi_class_ops = {
 		"MIDI",
 		AudioClassCode,
@@ -41,7 +42,8 @@ class MidiHost {
 
 	// Drain the FIFO into one transfer if none is in flight. Main loop only.
 	void pump_tx() {
-		if (tx_in_flight)
+		// (Not connected: device_host may hold another device now)
+		if (tx_in_flight || !_is_connected)
 			return;
 
 		uint32_t n = 0;
@@ -54,7 +56,7 @@ class MidiHost {
 			return;
 
 		tx_in_flight = true;
-		if (USBH_MIDI_Transmit(&usbhost, tx_buf.data(), n) != USBH_OK) {
+		if (USBH_MIDI_Transmit(device_host, tx_buf.data(), n) != USBH_OK) {
 			// Not accepted (shouldn't happen in steady state): retry next pump.
 			// The drained bytes stay in tx_buf and n is rebuilt, so packets
 			// drained here would be lost -- count on it never triggering, but
@@ -102,7 +104,9 @@ public:
 		return _is_connected;
 	}
 
-	void connect() {
+	// host: the handle the device is on, if not the one this was made with (prox: a device behind a hub has its own)
+	void connect(USBH_HandleTypeDef *host = nullptr) {
+		device_host = host ? host : &usbhost;
 		_is_connected = true;
 	}
 
@@ -114,7 +118,7 @@ public:
 
 	USBH_StatusTypeDef receive() {
 		//TODO: if we use double-buffers, swap buffers here
-		return USBH_MIDI_Receive(&usbhost, MSHandle.rx_buffer, MidiStreamingBufferSize);
+		return USBH_MIDI_Receive(device_host, MSHandle.rx_buffer, MidiStreamingBufferSize);
 	}
 
 	// ISR context (FrameRate): enqueue only. Returns false if the FIFO is full.

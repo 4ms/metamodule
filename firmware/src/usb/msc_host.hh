@@ -27,8 +27,10 @@ public:
 		return true;
 	}
 
-	void connect() {
+	// host: the handle the drive is on, if not the one this was made with (prox: a drive behind a hub has its own)
+	void connect(USBH_HandleTypeDef *host = nullptr) {
 		pr_trace("USB MSC connect(): calling mount_disk()\n");
+		msc_ops.set_host(host ? *host : usbhost);
 		msc.mount_disk();
 	}
 

@@ -4,10 +4,56 @@
 //
 // As on MP1, UsbManager (core_m7/usb/usb_manager.hh) owns the USB interrupt, and the library's state machine runs in
 // the main loop (UsbHostManager::process()).
+//
+// Several host handles share the controller: the root port's (id 0, whose hhcd->pData it is), and one for each device
+// behind a hub (hub_child: usb/hub_host.hh). Each handle has its own range of the controller's channels (its pipe n is
+// channel ChannelRanges[id].base + n). The root port's events and the 1ms timer go to all of them.
 
 #include "drivers/usb_hcd.h"
 #include "usbh_core.h"
 #include "usbh_msc.h"
+#include <array>
+
+namespace
+{
+
+struct ChannelRange {
+	uint8_t base;
+	uint8_t count;
+};
+
+// The root port's device (or a hub), and the devices behind a hub: up to 4 pipes each (control in and out, and two
+// endpoints), and one to spare
+constexpr std::array<ChannelRange, 3> ChannelRanges{{{0, 6}, {6, 5}, {11, 5}}};
+static_assert(ChannelRanges.back().base + ChannelRanges.back().count <= HCD_NUM_CHANNELS);
+
+// The handles sharing the controller, by id (USBH_LL_Init)
+std::array<USBH_HandleTypeDef *, ChannelRanges.size()> handles{};
+
+HCD_HandleTypeDef *hcd(USBH_HandleTypeDef *phost) {
+	return static_cast<HCD_HandleTypeDef *>(phost->pData);
+}
+
+// The controller's channel for a handle's pipe, or -1
+int channel(USBH_HandleTypeDef *phost, uint8_t pipe) {
+	if (phost->id >= ChannelRanges.size() || pipe >= ChannelRanges[phost->id].count)
+		return -1;
+	return ChannelRanges[phost->id].base + pipe;
+}
+
+USBH_HandleTypeDef *root(HCD_HandleTypeDef *hhcd) {
+	return static_cast<USBH_HandleTypeDef *>(hhcd->pData);
+}
+
+template<typename F>
+void for_each_child(F f) {
+	for (auto *h : handles) {
+		if (h && h->hub_child)
+			f(h);
+	}
+}
+
+} // namespace
 
 /*******************************************************************************
 					   LL Driver Callbacks (HCD -> USB Host Library)
@@ -15,23 +61,31 @@
 
 // Every 1ms
 void HAL_HCD_SOF_Callback(HCD_HandleTypeDef *hhcd) {
-	USBH_LL_IncTimer((USBH_HandleTypeDef *)hhcd->pData);
+	USBH_LL_IncTimer(root(hhcd));
+	for_each_child([](USBH_HandleTypeDef *h) { USBH_LL_IncTimer(h); });
 }
 
 void HAL_HCD_Connect_Callback(HCD_HandleTypeDef *hhcd) {
-	USBH_LL_Connect((USBH_HandleTypeDef *)hhcd->pData);
+	USBH_LL_Connect(root(hhcd));
 }
 
+// The root port's device is gone, and with it any behind a hub: they're disconnected now (not when the hub's class
+// notices), so a class waiting on its device stops (e.g. the MSC's reads)
 void HAL_HCD_Disconnect_Callback(HCD_HandleTypeDef *hhcd) {
-	USBH_LL_Disconnect((USBH_HandleTypeDef *)hhcd->pData);
+	USBH_LL_Disconnect(root(hhcd)); // (stops the controller first: the children's channels are closed)
+	for_each_child([](USBH_HandleTypeDef *h) {
+		bool idle = h->gState == HOST_IDLE && !h->device.is_connected;
+		if (!idle && !h->device.is_disconnected)
+			USBH_LL_Disconnect(h);
+	});
 }
 
 void HAL_HCD_PortEnabled_Callback(HCD_HandleTypeDef *hhcd) {
-	USBH_LL_PortEnabled((USBH_HandleTypeDef *)hhcd->pData);
+	USBH_LL_PortEnabled(root(hhcd));
 }
 
 void HAL_HCD_PortDisabled_Callback(HCD_HandleTypeDef *hhcd) {
-	USBH_LL_PortDisabled((USBH_HandleTypeDef *)hhcd->pData);
+	USBH_LL_PortDisabled(root(hhcd));
 }
 
 // MP1's channel statistics (USB_MIDI_MONITOR) count the DWC2's NAKs and retries, which the EHCI controller handles
@@ -44,31 +98,44 @@ void usbh_print_hc_stats() {
 *******************************************************************************/
 
 USBH_StatusTypeDef USBH_LL_Init(USBH_HandleTypeDef *phost) {
-	if (HAL_HCD_Init((HCD_HandleTypeDef *)phost->pData) != HAL_OK) {
+	if (phost->id >= handles.size())
 		return USBH_FAIL;
-	}
+	handles[phost->id] = phost;
 
-	USBH_LL_SetTimer(phost, HAL_HCD_GetCurrentFrame((HCD_HandleTypeDef *)phost->pData));
+	// A hub's child shares the root handle's controller
+	if (!phost->hub_child && HAL_HCD_Init(hcd(phost)) != HAL_OK)
+		return USBH_FAIL;
+
+	USBH_LL_SetTimer(phost, HAL_HCD_GetCurrentFrame(hcd(phost)));
 	return USBH_OK;
 }
 
 USBH_StatusTypeDef USBH_LL_DeInit(USBH_HandleTypeDef *phost) {
-	HAL_HCD_DeInit((HCD_HandleTypeDef *)phost->pData);
+	if (!phost->hub_child)
+		HAL_HCD_DeInit(hcd(phost));
 	return USBH_OK;
 }
 
 USBH_StatusTypeDef USBH_LL_Start(USBH_HandleTypeDef *phost) {
-	HAL_HCD_Start((HCD_HandleTypeDef *)phost->pData);
+	if (!phost->hub_child)
+		HAL_HCD_Start(hcd(phost));
 	return USBH_OK;
 }
 
+// A hub's child: closes its channels (its device was unplugged, or the hub gave up on it)
 USBH_StatusTypeDef USBH_LL_Stop(USBH_HandleTypeDef *phost) {
-	HAL_HCD_Stop((HCD_HandleTypeDef *)phost->pData);
+	if (!phost->hub_child) {
+		HAL_HCD_Stop(hcd(phost));
+	} else if (phost->id < ChannelRanges.size()) {
+		auto range = ChannelRanges[phost->id];
+		for (uint8_t ch = range.base; ch < range.base + range.count; ch++)
+			HAL_HCD_HC_Halt(hcd(phost), ch);
+	}
 	return USBH_OK;
 }
 
 USBH_SpeedTypeDef USBH_LL_GetSpeed(USBH_HandleTypeDef *phost) {
-	switch (HAL_HCD_GetCurrentSpeed((HCD_HandleTypeDef *)phost->pData)) {
+	switch (HAL_HCD_GetCurrentSpeed(hcd(phost))) {
 		case HCD_DEVICE_SPEED_HIGH:
 			return USBH_SPEED_HIGH;
 		case HCD_DEVICE_SPEED_LOW:
@@ -78,13 +145,16 @@ USBH_SpeedTypeDef USBH_LL_GetSpeed(USBH_HandleTypeDef *phost) {
 	}
 }
 
+// (The root port: a hub's class resets its own ports)
 USBH_StatusTypeDef USBH_LL_ResetPort(USBH_HandleTypeDef *phost) {
-	HAL_HCD_ResetPort((HCD_HandleTypeDef *)phost->pData);
+	if (!phost->hub_child)
+		HAL_HCD_ResetPort(hcd(phost));
 	return USBH_OK;
 }
 
 uint32_t USBH_LL_GetLastXferSize(USBH_HandleTypeDef *phost, uint8_t pipe) {
-	return HAL_HCD_HC_GetXferCount((HCD_HandleTypeDef *)phost->pData, pipe);
+	auto ch = channel(phost, pipe);
+	return ch < 0 ? 0 : HAL_HCD_HC_GetXferCount(hcd(phost), ch);
 }
 
 USBH_StatusTypeDef USBH_LL_OpenPipe(USBH_HandleTypeDef *phost,
@@ -94,23 +164,27 @@ USBH_StatusTypeDef USBH_LL_OpenPipe(USBH_HandleTypeDef *phost,
 									uint8_t speed,
 									uint8_t ep_type,
 									uint16_t mps) {
-	auto hhcd = (HCD_HandleTypeDef *)phost->pData;
+	auto ch = channel(phost, pipe);
+	if (ch < 0) {
+		USBH_ErrLog("No host channel for pipe %u of handle %u", pipe, phost->id);
+		return USBH_FAIL;
+	}
 	auto const &dev = phost->device;
 
 	// A full or low speed device behind a high speed hub (usb/hub_host.hh) is reached through the hub's transaction
 	// translator. Behind a full speed hub, everything is full speed, through the root port's, as without a hub.
-	// (The hub's own pipes have its address.)
-	bool behind_hub = dev.hub_addr != 0 && dev_address != dev.hub_addr;
-	bool via_hub_tt = behind_hub && dev.hub_speed == USBH_SPEED_HIGH && speed != USBH_SPEED_HIGH;
+	bool via_hub_tt = dev.hub_addr != 0 && dev.hub_speed == USBH_SPEED_HIGH && speed != USBH_SPEED_HIGH;
 
 	auto res = via_hub_tt ?
-				   HAL_HCD_HC_InitTT(hhcd, pipe, epnum, dev_address, speed, ep_type, mps, dev.hub_addr, dev.hub_port) :
-				   HAL_HCD_HC_Init(hhcd, pipe, epnum, dev_address, speed, ep_type, mps);
+				   HAL_HCD_HC_InitTT(hcd(phost), ch, epnum, dev_address, speed, ep_type, mps, dev.hub_addr, dev.hub_port) :
+				   HAL_HCD_HC_Init(hcd(phost), ch, epnum, dev_address, speed, ep_type, mps);
 	return res == HAL_OK ? USBH_OK : USBH_FAIL;
 }
 
 USBH_StatusTypeDef USBH_LL_ClosePipe(USBH_HandleTypeDef *phost, uint8_t pipe) {
-	HAL_HCD_HC_Halt((HCD_HandleTypeDef *)phost->pData, pipe);
+	auto ch = channel(phost, pipe);
+	if (ch >= 0)
+		HAL_HCD_HC_Halt(hcd(phost), ch);
 	return USBH_OK;
 }
 
@@ -122,14 +196,16 @@ USBH_StatusTypeDef USBH_LL_SubmitURB(USBH_HandleTypeDef *phost,
 									 uint8_t *pbuff,
 									 uint16_t length,
 									 uint8_t do_ping) {
-	if (HAL_HCD_HC_SubmitRequest(
-			(HCD_HandleTypeDef *)phost->pData, pipe, direction, ep_type, token, pbuff, length, do_ping) != HAL_OK)
+	auto ch = channel(phost, pipe);
+	if (ch < 0 ||
+		HAL_HCD_HC_SubmitRequest(hcd(phost), ch, direction, ep_type, token, pbuff, length, do_ping) != HAL_OK)
 		return USBH_FAIL;
 	return USBH_OK;
 }
 
 USBH_URBStateTypeDef USBH_LL_GetURBState(USBH_HandleTypeDef *phost, uint8_t pipe) {
-	return (USBH_URBStateTypeDef)HAL_HCD_HC_GetURBState((HCD_HandleTypeDef *)phost->pData, pipe);
+	auto ch = channel(phost, pipe);
+	return ch < 0 ? USBH_URB_ERROR : (USBH_URBStateTypeDef)HAL_HCD_HC_GetURBState(hcd(phost), ch);
 }
 
 // VBUS is UsbManager's (the USB-C controller's)
@@ -138,18 +214,24 @@ USBH_StatusTypeDef USBH_LL_DriverVBUS(USBH_HandleTypeDef *, uint8_t) {
 }
 
 USBH_StatusTypeDef USBH_LL_SetToggle(USBH_HandleTypeDef *phost, uint8_t pipe, uint8_t toggle) {
-	auto p_hhcd = (HCD_HandleTypeDef *)phost->pData;
-	if (p_hhcd->hc[pipe].ep_is_in) {
-		p_hhcd->hc[pipe].toggle_in = toggle;
+	auto ch = channel(phost, pipe);
+	if (ch < 0)
+		return USBH_FAIL;
+	auto &hc = hcd(phost)->hc[ch];
+	if (hc.ep_is_in) {
+		hc.toggle_in = toggle;
 	} else {
-		p_hhcd->hc[pipe].toggle_out = toggle;
+		hc.toggle_out = toggle;
 	}
 	return USBH_OK;
 }
 
 uint8_t USBH_LL_GetToggle(USBH_HandleTypeDef *phost, uint8_t pipe) {
-	auto p_hhcd = (HCD_HandleTypeDef *)phost->pData;
-	return p_hhcd->hc[pipe].ep_is_in ? p_hhcd->hc[pipe].toggle_in : p_hhcd->hc[pipe].toggle_out;
+	auto ch = channel(phost, pipe);
+	if (ch < 0)
+		return 0;
+	auto &hc = hcd(phost)->hc[ch];
+	return hc.ep_is_in ? hc.toggle_in : hc.toggle_out;
 }
 
 void USBH_Delay(uint32_t Delay) {

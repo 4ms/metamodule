@@ -7,6 +7,8 @@
 #include "pr_dbg.hh"
 #include "usb/usb_connection.hh"
 #include "usbh_midi_jacks.hh"
+#include <algorithm>
+#include <array>
 #include <cstring>
 
 // Defined in usbh_conf.cc: once-per-second host-channel event summary
@@ -18,18 +20,33 @@ void usbh_print_hc_stats();
 //   (core_m7/usb/usb_manager.hh). So start() and vbus_off() don't touch VBUS.
 // - init_hhcd(): the EHCI driver's settings.
 // - read_port_status(): EHCI's PORTSC1 (CCS, bit 0, is the connect status, as the DWC2's HPRT's PCSTS).
-// - One device behind a hub (usb/hub_host.hh), which the EHCI driver can reach (usbh_conf.cc).
+// - Devices behind a hub (usb/hub_host.hh): one MIDI device and one USB drive at once, each on its own host handle
+//   (hub_devices), which share the EHCI driver with the root port's (usbh_conf.cc). The MIDI host and the drive use
+//   the handle their device is on. The published device (get_connected_device()) is the MIDI device if there's one.
 class UsbHostManager {
 private:
-	USBH_HandleTypeDef usbhost{};
+	static constexpr unsigned NumHubDevices = 2;
+	static constexpr unsigned NumHandles = 1 + NumHubDevices; // (the ids: the root port's is 0)
+
+	USBH_HandleTypeDef usbhost{}; // the root port's device: a MIDI device, a drive, or a hub
+	std::array<USBH_HandleTypeDef, NumHubDevices> hub_devices{};
 	MidiHost midi_host{usbhost};
 	MSCHost msc_host{usbhost, MetaModule::Volume::USB};
-	MetaModule::HubHost hub_host{usbhost};
+	MetaModule::HubHost hub_host{usbhost, hub_devices, prepare_hub_device};
 
 	// For access in C-style callback:
 	static inline MidiHost *_midihost_instance;
 	static inline MSCHost *_mschost_instance;
-	static inline MetaModule::HubHost *_hubhost_instance;
+	static inline USBH_HandleTypeDef *_root_instance;
+
+	// Each handle's class (from its selection until its disconnection: 0xFF for none), and its device
+	static inline std::array<uint8_t, NumHandles> active_class = [] {
+		std::array<uint8_t, NumHandles> a;
+		a.fill(0xFF);
+		return a;
+	}();
+	static inline std::array<bool, NumHandles> device_active{};
+	static inline std::array<MetaModule::UsbDeviceState, NumHandles> device_states{};
 
 public:
 	static inline HCD_HandleTypeDef hhcd;
@@ -41,7 +58,7 @@ public:
 		}
 		_midihost_instance = &midi_host;
 		_mschost_instance = &msc_host;
-		_hubhost_instance = &hub_host;
+		_root_instance = &usbhost;
 	}
 
 	void init() {
@@ -69,6 +86,13 @@ public:
 		midi_host.init();
 		msc_host.init();
 		hub_host.init();
+
+		// The hub's devices' handles: their classes are given for each device (prepare_hub_device())
+		for (auto i = 0u; i < hub_devices.size(); i++) {
+			hub_devices[i].hub_child = 1;
+			if (USBH_Init(&hub_devices[i], usbh_state_change_callback, uint8_t(1 + i)) != USBH_OK)
+				pr_err("Error init USB Host for hub devices\n");
+		}
 
 		auto err = USBH_Start(&usbhost);
 		if (err != USBH_OK)
@@ -98,11 +122,16 @@ public:
 		// to deliver HOST_USER_DISCONNECTION (a FUSB-initiated teardown can win
 		// the race against USBH_Process seeing is_disconnected). Deliver it here
 		// so the class hosts and the published device info don't go stale.
-		if (connected_classcode != 0xFF)
-			usbh_state_change_callback(&usbhost, HOST_USER_DISCONNECTION);
+		for (auto *h : all_handles()) {
+			if (active_class[h->id] != 0xFF)
+				usbh_state_change_callback(h, HOST_USER_DISCONNECTION);
+		}
+		hub_host.reset();
 		USBH_Stop(&usbhost);
-		usbhost.pData = nullptr;
-		USBH_DeInit(&usbhost); //sets hhcd to NULL?
+		for (auto *h : all_handles()) {
+			h->pData = nullptr;
+			USBH_DeInit(h); //sets hhcd to NULL?
+		}
 	}
 
 	// Debug aid: snapshot the USBH library state machine (used by the
@@ -121,13 +150,14 @@ public:
 
 	void process() {
 		USBH_Process(&usbhost);
-		hub_host.process();
+		for (auto &h : hub_devices)
+			USBH_Process(&h);
 		midi_host.process();
 		usbh_print_hc_stats();
 	}
 
-	static inline uint8_t connected_classcode = 0xFF;
-
+	// The published device: the MIDI device if there's one, else the drive, else whatever is on the root port (e.g. a
+	// hub with nothing usable behind it)
 	static inline MetaModule::UsbDeviceState connected_device{};
 
 	// Bumped each time connected_device is (re)captured or cleared.
@@ -143,6 +173,9 @@ public:
 
 	static void usbh_state_change_callback(USBH_HandleTypeDef *phost, uint8_t id) {
 		USBHostHelper host{phost};
+		auto h = phost->id;
+		if (h >= NumHandles)
+			return;
 
 		switch (id) {
 			case HOST_USER_SELECT_CONFIGURATION:
@@ -154,18 +187,19 @@ public:
 				break;
 
 			case HOST_USER_CLASS_SELECTED: {
-				connected_classcode = host.get_active_class_code();
-				pr_trace("Class selected: %d\n", connected_classcode);
+				active_class[h] = host.get_active_class_code();
+				pr_trace("Class selected: %d (handle %u)\n", active_class[h], h);
 			} break;
 
 			case HOST_USER_CLASS_ACTIVE: {
-				connected_classcode = host.get_active_class_code();
+				auto classcode = host.get_active_class_code();
+				active_class[h] = classcode;
 				const char *classname = host.get_active_class_name();
 
-				pr_trace("Class active: %.8s code %d\n", classname, connected_classcode);
+				pr_trace("Class active: %.8s code %d (handle %u)\n", classname, classcode, h);
 
-				if (connected_classcode == AudioClassCode && !strcmp(classname, "MIDI")) {
-					_midihost_instance->connect();
+				if (classcode == AudioClassCode && !strcmp(classname, "MIDI")) {
+					_midihost_instance->connect(phost);
 					auto mshandle = host.get_class_handle<MidiStreamingHandle>();
 					if (!mshandle) {
 						pr_err("Error, no MSHandle\n");
@@ -174,48 +208,90 @@ public:
 					USBH_MIDI_Receive(phost, mshandle->rx_buffer, MidiStreamingBufferSize);
 				}
 
-				if (connected_classcode == USB_MSC_CLASS && !strcmp(classname, "MSC")) {
+				if (classcode == USB_MSC_CLASS && !strcmp(classname, "MSC")) {
 					pr_trace("MSC connected\n");
-					_mschost_instance->connect();
+					_mschost_instance->connect(phost);
 				}
 
-				connected_device = {};
-				connected_device.status.vid = phost->device.DevDesc.idVendor;
-				connected_device.status.pid = phost->device.DevDesc.idProduct;
-				connected_device.device_name.manufacturer.copy((const char *)phost->device.Manufacturer);
-				connected_device.device_name.product.copy((const char *)phost->device.Product);
+				auto &device = device_states[h];
+				device = {};
+				device.status.vid = phost->device.DevDesc.idVendor;
+				device.status.pid = phost->device.DevDesc.idProduct;
+				device.device_name.manufacturer.copy((const char *)phost->device.Manufacturer);
+				device.device_name.product.copy((const char *)phost->device.Product);
 
 				// For a MIDI device, the jack ids/names were collected during the
 				// class-request phase (just before this callback fired). Copy them
 				// out of the class handle into the device snapshot to publish.
-				if (connected_classcode == AudioClassCode) {
+				if (classcode == AudioClassCode) {
 					if (auto *ms = host.get_class_handle<MidiStreamingHandle>())
-						copy_midi_jacks(ms->jacks, connected_device);
+						copy_midi_jacks(ms->jacks, device);
 				}
-				device_info_seq++;
+				device_active[h] = true;
+				publish_device();
 			} break;
 
 			case HOST_USER_DISCONNECTION: {
-				pr_trace("Disconnected class code %d\n", connected_classcode);
-				if (connected_classcode == AudioClassCode)
+				auto classcode = active_class[h];
+				pr_trace("Disconnected class code %d (handle %u)\n", classcode, h);
+				if (classcode == AudioClassCode)
 					_midihost_instance->disconnect();
-				else if (connected_classcode == USB_MSC_CLASS)
+				else if (classcode == USB_MSC_CLASS)
 					_mschost_instance->disconnect();
-				else if (connected_classcode == MetaModule::HubHost::HubClassCode) {
-					// The hub, before a device behind it was enumerated
-				} else if (connected_classcode != 0xFF) // 0xFF: no class was active (e.g. a bounce during attach)
-					pr_warn("Unknown disconnected class code %d\n", connected_classcode);
-				// The hub (whatever was active): a device behind it is gone too
-				_hubhost_instance->disconnect();
-				connected_classcode = 0xFF;
-				connected_device = {};
-				device_info_seq++;
+				else if (classcode == MetaModule::HubHost::HubClassCode) {
+					// The hub: its class releases the devices behind it (each disconnects on its own handle)
+				} else if (classcode != 0xFF) // 0xFF: no class was active (e.g. a bounce during attach)
+					pr_warn("Unknown disconnected class code %d\n", classcode);
+				active_class[h] = 0xFF;
+				device_active[h] = false;
+				device_states[h] = {};
+				publish_device();
 			} break;
 
 			case HOST_USER_UNRECOVERED_ERROR:
 				pr_err("USB Host Manager Error\n");
 				break;
 		}
+	}
+
+	// A device behind the hub is about to be enumerated on a child handle: the classes it may use are the root
+	// handle's (but the hub's), except those another device is using (one device per class)
+	static bool prepare_hub_device(USBH_HandleTypeDef &child) {
+		child.ClassNumber = 0;
+		std::ranges::fill(child.pClass, nullptr);
+
+		auto &root = *_root_instance;
+		for (auto i = 0u; i < root.ClassNumber; i++) {
+			auto *cls = root.pClass[i];
+			if (!cls || cls->ClassCode == MetaModule::HubHost::HubClassCode)
+				continue;
+			if (std::ranges::find(active_class, cls->ClassCode) != active_class.end())
+				continue;
+			USBH_RegisterClass(&child, cls);
+		}
+		return child.ClassNumber > 0;
+	}
+
+	static void publish_device() {
+		auto rank = [](unsigned h) {
+			if (!device_active[h])
+				return 0;
+			return active_class[h] == AudioClassCode ? 3 : active_class[h] == USB_MSC_CLASS ? 2 : 1;
+		};
+		unsigned best = 0;
+		for (auto h = 1u; h < NumHandles; h++) {
+			if (rank(h) > rank(best))
+				best = h;
+		}
+		connected_device = rank(best) ? device_states[best] : MetaModule::UsbDeviceState{};
+		device_info_seq++;
+	}
+
+	std::array<USBH_HandleTypeDef *, NumHandles> all_handles() {
+		std::array<USBH_HandleTypeDef *, NumHandles> handles{&usbhost};
+		for (auto i = 0u; i < hub_devices.size(); i++)
+			handles[1 + i] = &hub_devices[i];
+		return handles;
 	}
 
 	void init_hhcd() {
@@ -226,9 +302,10 @@ public:
 		hhcd.Init.speed = HCD_SPEED_HIGH;
 		hhcd.Init.dma_enable = DISABLE; // (it does DMA, but from its own bounce buffers: any buffer will do)
 
-		// Link The driver to the stack
+		// Link The driver to the stack (the root port's handle), and the handles to the driver
 		hhcd.pData = &usbhost;
-		usbhost.pData = &hhcd;
+		for (auto *h : all_handles())
+			h->pData = &hhcd;
 	}
 
 	MidiHost &get_midi_host() {
@@ -244,7 +321,7 @@ public:
 	}
 
 	bool is_msc_connected() {
-		return connected_classcode == USB_MSC_CLASS;
+		return std::ranges::find(active_class, USB_MSC_CLASS) != active_class.end();
 	}
 
 	bool is_msc_mounted() {

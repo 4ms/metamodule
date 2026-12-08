@@ -153,10 +153,11 @@ public:
 
 	UsbConnection get_connection_status() {
 		if (state == ConnectedState::AsHost) {
-			if (usb_host.is_msc_connected())
-				return UsbConnection::HostUsbDrive;
+			// A MIDI device and a drive both (behind a hub): the MIDI device, which get_status() describes
 			if (usb_host.is_midi_connected())
 				return UsbConnection::HostMidiDevice;
+			if (usb_host.is_msc_connected())
+				return UsbConnection::HostUsbDrive;
 			return UsbConnection::HostSearching;
 		}
 

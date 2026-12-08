@@ -491,6 +491,10 @@ typedef struct _USBH_HandleTypeDef
   uint32_t         Timer;
   uint32_t              Timeout;
   uint8_t               id;
+  /* 4ms: a handle for a device behind a hub (usb/hub_host.hh), which shares the host controller with the root port's
+     handle. It has no port of its own: the root port's events, reset and speed are the root handle's, and the hub's
+     class starts its enumerations (USBH_EnumerateBehindHub). Set before USBH_Init(). */
+  uint8_t               hub_child;
   void                 *pData;
   void (* pUser)(struct _USBH_HandleTypeDef *pHandle, uint8_t id);
 
