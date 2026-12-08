@@ -56,7 +56,11 @@ struct MidiPCAssignDialog : ConfirmPopup {
 		lv_hide(message_label);
 
 		ConfirmPopup::show(
-			[this](unsigned) {
+			[this](unsigned choice) {
+				// Only OK saves the assignment
+				if (choice != 1)
+					return;
+
 				uint32_t chan = lv_dropdown_get_selected(chan_dropdown);
 				uint32_t pc = lv_dropdown_get_selected(pc_dropdown);
 
