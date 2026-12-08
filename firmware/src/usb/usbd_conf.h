@@ -30,6 +30,12 @@ extern "C" {
 
 #define USB_USB_HS // used in usbd_core.c
 
+// OTG core in buffer-DMA mode (1) or slave mode, the CPU copying every packet
+// through the FIFOs (0)
+#ifndef USB_OTG_DMA
+#define USB_OTG_DMA 1
+#endif
+
 /** @addtogroup STM32_USB_DEVICE_LIBRARY
  * @{
  */
