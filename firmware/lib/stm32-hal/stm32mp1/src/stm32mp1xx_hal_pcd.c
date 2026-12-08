@@ -168,9 +168,17 @@ HAL_StatusTypeDef HAL_PCD_Init(PCD_HandleTypeDef *hpcd) {
 	hpcd->State = HAL_PCD_STATE_BUSY;
 
 	/* Disable DMA mode for FS instance */
+	// MetaModule: not on MP1. This test comes from parts with separate FS and
+	// HS cores, where CID bit 8 tells them apart. The MP1 has one HS-capable
+	// core with internal DMA, but its CID reads with bit 8 clear, so the test
+	// silently turned DMA off. The caller decides (Init.dma_enable).
+#if !defined(STM32MP1)
 	if ((USBx->CID & (0x1U << 8)) == 0U) {
 		hpcd->Init.dma_enable = 0U;
 	}
+#else
+	(void)USBx;
+#endif
 
 	/* Disable the Interrupts */
 	__HAL_PCD_DISABLE(hpcd);
@@ -1927,15 +1935,22 @@ static HAL_StatusTypeDef PCD_EP_OutXfrComplete_int(PCD_HandleTypeDef *hpcd, uint
 			{
 				CLEAR_OUT_EP_INTR(epnum, USB_OTG_DOEPINT_STPKTRX);
 			} else {
-				/* out data packet received over EP0 */
-				hpcd->OUT_ep[epnum].xfer_count =
-					hpcd->OUT_ep[epnum].maxpacket - (USBx_OUTEP(epnum)->DOEPTSIZ & USB_OTG_DOEPTSIZ_XFRSIZ);
+				/* out data packet received over EP */
+				// MetaModule: count from the size USB_EPStartXfer / USB_EP0StartXfer
+				// programmed (as newer ST HALs do), not from maxpacket, which is
+				// wrong for multi-packet transfers (MSC writes, bulk OUT > mps)
+				const uint32_t mps = hpcd->OUT_ep[epnum].maxpacket;
+				const uint32_t len = hpcd->OUT_ep[epnum].xfer_len;
+				const uint32_t programmed = ((epnum == 0U) || (len == 0U)) ? mps : (((len + mps - 1U) / mps) * mps);
+				hpcd->OUT_ep[epnum].xfer_count = programmed - (USBx_OUTEP(epnum)->DOEPTSIZ & USB_OTG_DOEPTSIZ_XFRSIZ);
 
-				hpcd->OUT_ep[epnum].xfer_buff += hpcd->OUT_ep[epnum].maxpacket;
-
-				if ((epnum == 0U) && (hpcd->OUT_ep[epnum].xfer_len == 0U)) {
-					/* this is ZLP, so prepare EP0 for next setup */
-					(void)USB_EP0_OutStart(hpcd->Instance, 1U, (uint8_t *)hpcd->Setup);
+				if (epnum == 0U) {
+					if (hpcd->OUT_ep[epnum].xfer_len == 0U) {
+						/* this is ZLP, so prepare EP0 for next setup */
+						(void)USB_EP0_OutStart(hpcd->Instance, 1U, (uint8_t *)hpcd->Setup);
+					} else {
+						hpcd->OUT_ep[epnum].xfer_buff += hpcd->OUT_ep[epnum].xfer_count;
+					}
 				}
 #if (USE_HAL_PCD_REGISTER_CALLBACKS == 1U)
 				hpcd->DataOutStageCallback(hpcd, (uint8_t)epnum);
