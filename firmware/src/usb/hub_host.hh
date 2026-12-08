@@ -18,8 +18,8 @@ namespace MetaModule
 // port's reset resets the hub), and the hub's class looks at the ports again. So plugging a device into the hub
 // interrupts the one in use.
 //
-// A device that doesn't enumerate, or that no class supports, is skipped (the next port's is used) until it's
-// unplugged. Not supported: a hub behind a hub. The host controller's driver has to reach a device behind a hub
+// A device that doesn't enumerate, or that no class supports, is tried a few times, then skipped (the next port's is
+// used) until it's unplugged or replaced. Not supported: a hub behind a hub. The host controller's driver has to reach a device behind a hub
 // (USBH_LL_OpenPipe): prox's does (core_m7/usbh_conf.cc). MP1's (full speed only) needs nothing more for full speed
 // devices, but hasn't been tried. MP2's xHCI driver would need the device's route.
 //
@@ -44,10 +44,11 @@ public:
 		if (state != State::HandedOver || status_pipe == NoPipe)
 			return;
 
-		// The device didn't enumerate, or no class supports it: skip it
+		// The device didn't enumerate, or no class supports it: try again (choose_port() skips it after MaxHandovers
+		// tries). Some devices show another device for a moment when they power up: an ESP32-S3's USB serial/JTAG,
+		// before its firmware's own device (e.g. MIDI).
 		if (usbhost.gState == HOST_ABORT_STATE) {
-			pr_warn("USB hub: can't use the device on port %u, skipping it while it's plugged in\n", port);
-			failed |= 1u << port;
+			pr_warn("USB hub: can't use the device on port %u (try %u)\n", port, handovers);
 			restart();
 			return;
 		}
@@ -161,6 +162,7 @@ private:
 	uint8_t tried_port = 0;
 	unsigned handovers = 0; // to tried_port's device
 	bool restarting = false;
+	bool settled = false; // the ports have been scanned once since the hub was enumerated (and reset)
 
 	uint8_t status_pipe = NoPipe;
 	uint8_t status_ep = 0;
@@ -190,6 +192,9 @@ private:
 		return self(phost)->on_init();
 	}
 	static USBH_StatusTypeDef deinit_cb(USBH_HandleTypeDef *phost) {
+		// (After on_init() refused a hub behind ours)
+		if (self(phost)->is_hub_behind_hub())
+			return USBH_OK;
 		self(phost)->close_status_pipe();
 		self(phost)->state = State::Idle;
 		return USBH_OK;
@@ -251,16 +256,23 @@ private:
 		state = State::Scan;
 	}
 
-	USBH_StatusTypeDef on_init() {
-		close_status_pipe();
-		state = State::Idle;
+	// A hub behind our hub (some hubs have one inside, on a port), which the library offers to this class. Our hub's
+	// state stays as it is (handed over), so process() sees the library give up on it and skips its port.
+	bool is_hub_behind_hub() const {
+		return usbhost.device.hub_addr != 0;
+	}
 
-		if (usbhost.device.hub_addr != 0) {
+	USBH_StatusTypeDef on_init() {
+		if (is_hub_behind_hub()) {
 			pr_warn("USB hub: a hub behind a hub isn't supported\n");
 			return USBH_FAIL;
 		}
 
-		auto itf = USBH_FindInterface(&usbhost, HubClassCode, 0xFF, 0xFF);
+		close_status_pipe();
+		state = State::Idle;
+		settled = false;
+
+		auto itf =USBH_FindInterface(&usbhost, HubClassCode, 0xFF, 0xFF);
 		if (itf >= USBH_MAX_NUM_INTERFACES)
 			return USBH_FAIL;
 
@@ -352,7 +364,7 @@ private:
 			if (handovers < MaxHandovers)
 				break;
 
-			pr_err("USB hub: the device on port %u didn't enumerate, skipping it while it's plugged in\n", port);
+			pr_err("USB hub: can't use the device on port %u, skipping it while it's plugged in\n", port);
 			failed |= 1u << port;
 		}
 
@@ -372,6 +384,14 @@ private:
 						connected |= 1u << port;
 					else
 						connected &= ~(1u << port);
+					// A skipped port's device was replaced (unplugged and plugged in between two scans, or it
+					// switched to another device): it gets a new chance. Not in the first scan after the hub's
+					// reset, which sets every connected port's change.
+					if (settled && (port_change & 1u) && (failed & (1u << port))) {
+						failed &= ~(1u << port);
+						if (port == tried_port)
+							handovers = 0;
+					}
 					clear_changes_then(State::ScanNext);
 				} else if (res != USBH_BUSY)
 					state = State::ScanNext;
@@ -391,8 +411,10 @@ private:
 			case State::ScanNext:
 				if (++port <= num_ports)
 					state = State::Scan;
-				else
+				else {
+					settled = true;
 					choose_port();
+				}
 				break;
 
 			case State::ScanWait:
