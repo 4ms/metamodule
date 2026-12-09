@@ -323,10 +323,23 @@ void rewinddir(DIR *dir) {
 }
 
 int closedir(DIR *dir) {
-	if (!dir)
+	auto dirdesc = FileDescManager::dirdesc(dir);
+	if (!dirdesc)
 		return -1;
 
-	return FileDescManager::dealloc_dir(dir) ? 0 : -1;
+	// Close it in FatFS, which releases its lock slot (FF_FS_LOCK)
+	bool closed = false;
+	if (dirdesc->vol == Volume::RamDisk && mRamdisk)
+		closed = mRamdisk->closedir(dirdesc->dir);
+
+	else if (dirdesc->vol == Volume::SDCard || dirdesc->vol == Volume::USB)
+		closed = fs_proxy.closedir(dirdesc->dir);
+
+	// Free the descriptor even if FatFS failed to close the dir (e.g. the disk was removed)
+	if (!FileDescManager::dealloc_dir(dirdesc))
+		return -1;
+
+	return closed ? 0 : -1;
 }
 
 int mkdir(const char *fullpath) {
