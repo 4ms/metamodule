@@ -29,7 +29,7 @@ public:
 
 	FRESULT mkdir(std::string_view path);
 	std::optional<size_t> write(FIL *fil, std::span<const char> data);
-	bool sync(FIL *fil);
+	FRESULT sync(FIL *fil);
 	bool trunc(FIL *fil);
 
 	int gets(FIL *fil, std::span<char> data);

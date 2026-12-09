@@ -65,6 +65,7 @@ _kill_r
 _read_r
 _lseek_r
 mkdir
+fsync
 _sbrk_r
 gettimeofday
 _gettimeofday

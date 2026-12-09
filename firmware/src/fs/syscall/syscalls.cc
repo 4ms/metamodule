@@ -2,6 +2,7 @@
 #include "filesystem.hh"
 #include <cstdio>
 #include <sys/stat.h>
+#include <unistd.h>
 
 // These are used by newlib to provide libc filesystem and io functions
 
@@ -83,6 +84,16 @@ int mkdir(const char *path, mode_t /*mode*/) {
 	auto res = MetaModule::Filesystem::mkdir(path);
 	if (res < 0) {
 		pr_dbg("mkdir(%s) returned %d\n", path, res);
+		// Can debug fs errors here
+	}
+	return res;
+}
+
+// Not a newlib syscall: newlib declares fsync() in unistd.h but leaves it to the host
+int fsync(int fd) {
+	auto res = MetaModule::Filesystem::fsync(fd);
+	if (res < 0) {
+		pr_dbg("fsync(%d) returned %d\n", fd, res);
 		// Can debug fs errors here
 	}
 	return res;

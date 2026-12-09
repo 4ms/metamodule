@@ -20,6 +20,7 @@ int read(int fd, char *ptr, int len);
 int close(int fd);
 
 int write(int fd, const char *ptr, int len);
+int fsync(int fd);
 
 int isatty(int fd);
 int fstat(int fd, struct stat *st);
