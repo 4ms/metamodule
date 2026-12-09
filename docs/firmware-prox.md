@@ -95,7 +95,7 @@ interface) only has its startup line and fault reports.
     (`target/imx8mn/drivers/usb_hcd.h`), so `src/core_m7/usbh_conf.cc` is MP1's. The USB drive is a patch volume.
   - USB MIDI goes to and from the patch (`src/core_m7/panel_controls.hh`: MP2's PanelControls, MIDI only so far).
 - **Not yet:** the panel's controls, the p1's USB-C controller (FUSB302: the p1 build is a USB device whenever VBUS is
-  present), USB hubs, DIN5 MIDI, jack sense, the p1's panel (its timing and init sequence), the p1's NOR flash (conf/qspi_flash_conf.hh), WiFi, async
+  present), USB hubs more then 1 level deep (hubs behind hubs), DIN5 MIDI, jack sense, the p1's panel (its timing and init sequence), the p1's NOR flash (conf/qspi_flash_conf.hh), WiFi, async
   module threads, libc file access to the SD card from modules.
 
 ## Display

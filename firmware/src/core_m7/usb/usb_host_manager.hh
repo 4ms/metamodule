@@ -20,12 +20,13 @@ void usbh_print_hc_stats();
 //   (core_m7/usb/usb_manager.hh). So start() and vbus_off() don't touch VBUS.
 // - init_hhcd(): the EHCI driver's settings.
 // - read_port_status(): EHCI's PORTSC1 (CCS, bit 0, is the connect status, as the DWC2's HPRT's PCSTS).
-// - Devices behind a hub (usb/hub_host.hh): one MIDI device and one USB drive at once, each on its own host handle
-//   (hub_devices), which share the EHCI driver with the root port's (usbh_conf.cc). The MIDI host and the drive use
-//   the handle their device is on. The published device (get_connected_device()) is the MIDI device if there's one.
+// - Devices behind a hub (usb/hub_host.hh): one MIDI device and one USB drive at once, and a hub they can be behind,
+//   each on its own host handle (hub_devices), which share the EHCI driver with the root port's (usbh_conf.cc). The
+//   MIDI host and the drive use the handle their device is on. The published device (get_connected_device()) is the
+//   MIDI device if there's one.
 class UsbHostManager {
 private:
-	static constexpr unsigned NumHubDevices = 2;
+	static constexpr unsigned NumHubDevices = 3; // a MIDI device, a drive, and a hub behind the root port's
 	static constexpr unsigned NumHandles = 1 + NumHubDevices; // (the ids: the root port's is 0)
 
 	USBH_HandleTypeDef usbhost{}; // the root port's device: a MIDI device, a drive, or a hub
@@ -254,8 +255,9 @@ public:
 		}
 	}
 
-	// A device behind the hub is about to be enumerated on a child handle: the classes it may use are the root
-	// handle's (but the hub's), except those another device is using (one device per class)
+	// A device behind a hub is about to be enumerated on a child handle: the classes it may use are the root
+	// handle's (but the hub's: HubHost adds the one it may use), except those another device is using (one device
+	// per class)
 	static bool prepare_hub_device(USBH_HandleTypeDef &child) {
 		child.ClassNumber = 0;
 		std::ranges::fill(child.pClass, nullptr);

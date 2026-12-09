@@ -245,9 +245,9 @@ static USBH_StatusTypeDef DeInitStateMachine(USBH_HandleTypeDef *phost)
   phost->device.speed = (uint8_t)USBH_SPEED_FULL;
   phost->device.RstCnt = 0U;
   phost->device.EnumCnt = 0U;
-  phost->device.hub_addr = 0U;
-  phost->device.hub_port = 0U;
-  phost->device.hub_speed = 0U;
+  phost->device.new_address = 0U;
+  phost->device.tt_hub_addr = 0U;
+  phost->device.tt_hub_port = 0U;
 
   /* Reset the device struct */
   USBH_memset(&phost->device.CfgDesc_Raw, 0, sizeof(phost->device.CfgDesc_Raw));
@@ -484,14 +484,15 @@ USBH_StatusTypeDef USBH_ReEnumerate(USBH_HandleTypeDef *phost)
   *         the hub, at the default address, and selects its class, as it does for a device on the root port. The
   *         child handle must be idle (after USBH_Init, or after a disconnection was processed).
   * @param  phost: the child's Host Handle
-  * @param  hub_addr: the hub's address
-  * @param  hub_port: the hub's port the device is on
-  * @param  hub_speed: the hub's speed (USBH_SpeedTypeDef)
+  * @param  address: the address to give the device (unique on the bus: the hub chooses it)
   * @param  speed: the device's speed, as the hub reported it (USBH_SpeedTypeDef)
+  * @param  tt_hub_addr: for a full or low speed device, the address of the high speed hub whose transaction
+  *         translator reaches it (the device's hub, or the hub that one is behind), or 0 if there's none
+  * @param  tt_hub_port: that hub's port the device (or the hub it's behind) is on
   * @retval USBH Status
   */
-USBH_StatusTypeDef USBH_EnumerateBehindHub(USBH_HandleTypeDef *phost, uint8_t hub_addr, uint8_t hub_port,
-                                           uint8_t hub_speed, uint8_t speed)
+USBH_StatusTypeDef USBH_EnumerateBehindHub(USBH_HandleTypeDef *phost, uint8_t address, uint8_t speed,
+                                           uint8_t tt_hub_addr, uint8_t tt_hub_port)
 {
   /* HOST_DEV_ATTACHED allocates and opens them again, for the new device */
   (void)USBH_FreePipe(phost, phost->Control.pipe_in);
@@ -509,9 +510,9 @@ USBH_StatusTypeDef USBH_EnumerateBehindHub(USBH_HandleTypeDef *phost, uint8_t hu
   phost->device.speed = speed;
   phost->device.EnumCnt = 0U;
   phost->device.current_interface = 0U;
-  phost->device.hub_addr = hub_addr;
-  phost->device.hub_port = hub_port;
-  phost->device.hub_speed = hub_speed;
+  phost->device.new_address = address;
+  phost->device.tt_hub_addr = tt_hub_addr;
+  phost->device.tt_hub_port = tt_hub_port;
 
   /* Connected until the hub says otherwise (USBH_LL_Disconnect): classes check it (e.g. the MSC's reads) */
   phost->device.is_connected = 1U;
@@ -626,7 +627,7 @@ USBH_StatusTypeDef USBH_Process(USBH_HandleTypeDef *phost)
       USBH_Delay(100U);
 
       /* 4ms: behind a hub, it's the speed the hub reported (USBH_EnumerateBehindHub) */
-      if (phost->device.hub_addr == 0U)
+      if (phost->hub_child == 0U)
       {
         phost->device.speed = (uint8_t)USBH_LL_GetSpeed(phost);
       }
@@ -965,12 +966,11 @@ static void USBH_StoreDevString(uint8_t *dst, const uint8_t *src)
   dst[i] = 0U;
 }
 
-/* 4ms: the address SetAddress gives the device. Behind a hub, one per hub port, after the hub's (each device behind
-   the hub has its own handle, and they're all on the bus at once). */
+/* 4ms: the address SetAddress gives the device. Behind a hub, the one the hub chose (each device behind a hub has its
+   own handle, and they're all on the bus at once). */
 static uint8_t USBH_NewDeviceAddress(USBH_HandleTypeDef *phost)
 {
-  return (phost->device.hub_addr != 0U) ? (uint8_t)(phost->device.hub_addr + phost->device.hub_port)
-                                        : (uint8_t)USBH_DEVICE_ADDRESS;
+  return (phost->device.new_address != 0U) ? phost->device.new_address : (uint8_t)USBH_DEVICE_ADDRESS;
 }
 
 /**

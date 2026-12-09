@@ -106,8 +106,8 @@ USBH_StatusTypeDef  USBH_Start(USBH_HandleTypeDef *phost);
 USBH_StatusTypeDef  USBH_Stop(USBH_HandleTypeDef *phost);
 USBH_StatusTypeDef  USBH_Process(USBH_HandleTypeDef *phost);
 USBH_StatusTypeDef  USBH_ReEnumerate(USBH_HandleTypeDef *phost);
-USBH_StatusTypeDef  USBH_EnumerateBehindHub(USBH_HandleTypeDef *phost, uint8_t hub_addr, uint8_t hub_port,
-                                            uint8_t hub_speed, uint8_t speed);
+USBH_StatusTypeDef  USBH_EnumerateBehindHub(USBH_HandleTypeDef *phost, uint8_t address, uint8_t speed,
+                                            uint8_t tt_hub_addr, uint8_t tt_hub_port);
 
 /* USBH Low Level Driver */
 USBH_StatusTypeDef   USBH_LL_Init(USBH_HandleTypeDef *phost);

@@ -6,7 +6,7 @@
 // the main loop (UsbHostManager::process()).
 //
 // Several host handles share the controller: the root port's (id 0, whose hhcd->pData it is), and one for each device
-// behind a hub (hub_child: usb/hub_host.hh). Each handle has its own range of the controller's channels (its pipe n is
+// behind a hub, or behind a hub behind that one (hub_child: usb/hub_host.hh). Each handle has its own range of the controller's channels (its pipe n is
 // channel ChannelRanges[id].base + n). The root port's events and the 1ms timer go to all of them.
 
 #include "drivers/usb_hcd.h"
@@ -22,9 +22,9 @@ struct ChannelRange {
 	uint8_t count;
 };
 
-// The root port's device (or a hub), and the devices behind a hub: up to 4 pipes each (control in and out, and two
-// endpoints), and one to spare
-constexpr std::array<ChannelRange, 3> ChannelRanges{{{0, 6}, {6, 5}, {11, 5}}};
+// The root port's device (or a hub), and the devices behind hubs (one of them can be a hub): up to 5 pipes each
+// (control in and out, and a MIDI device's three endpoints), and one to spare
+constexpr std::array<ChannelRange, 4> ChannelRanges{{{0, 6}, {6, 6}, {12, 6}, {18, 6}}};
 static_assert(ChannelRanges.back().base + ChannelRanges.back().count <= HCD_NUM_CHANNELS);
 
 // The handles sharing the controller, by id (USBH_LL_Init)
@@ -171,13 +171,14 @@ USBH_StatusTypeDef USBH_LL_OpenPipe(USBH_HandleTypeDef *phost,
 	}
 	auto const &dev = phost->device;
 
-	// A full or low speed device behind a high speed hub (usb/hub_host.hh) is reached through the hub's transaction
-	// translator. Behind a full speed hub, everything is full speed, through the root port's, as without a hub.
-	bool via_hub_tt = dev.hub_addr != 0 && dev.hub_speed == USBH_SPEED_HIGH && speed != USBH_SPEED_HIGH;
+	// A full or low speed device behind a high speed hub (usb/hub_host.hh) is reached through that hub's transaction
+	// translator. Behind full speed hubs only, everything is full speed, through the root port's, as without a hub.
+	bool via_hub_tt = dev.tt_hub_addr != 0 && speed != USBH_SPEED_HIGH;
 
-	auto res = via_hub_tt ?
-				   HAL_HCD_HC_InitTT(hcd(phost), ch, epnum, dev_address, speed, ep_type, mps, dev.hub_addr, dev.hub_port) :
-				   HAL_HCD_HC_Init(hcd(phost), ch, epnum, dev_address, speed, ep_type, mps);
+	auto res =
+		via_hub_tt ?
+			HAL_HCD_HC_InitTT(hcd(phost), ch, epnum, dev_address, speed, ep_type, mps, dev.tt_hub_addr, dev.tt_hub_port) :
+			HAL_HCD_HC_Init(hcd(phost), ch, epnum, dev_address, speed, ep_type, mps);
 	return res == HAL_OK ? USBH_OK : USBH_FAIL;
 }
 
