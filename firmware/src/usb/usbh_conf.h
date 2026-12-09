@@ -41,6 +41,11 @@ static inline void Error_Handler() {
 #define USBH_MAX_DATA_BUFFER 0x200U
 #define USBH_USE_OS 0U
 
+// Bulk IN pipes that enable it (USBH_LL_SetNakWait) wait in USBH_URB_NAK_WAIT after
+// NAKs, and their class re-activates them every USBH_NAK_SOF_COUNT + 1 (micro)frames.
+#define USBH_IN_NAK_PROCESS 1U
+#define USBH_NAK_SOF_COUNT 0U
+
 #define USBH_USER_LOG_OUTPUT 1
 #define USBH_ERR_LOG_OUTPUT 1
 #define USBH_DBG_LOG_OUTPUT 0

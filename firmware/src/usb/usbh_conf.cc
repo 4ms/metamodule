@@ -19,6 +19,7 @@
 
 #include "usbh_core.h"
 #include "usbh_msc.h"
+#include "usb_host_helper.hh"
 
 /*******************************************************************************
 					   HCD BSP Routines
@@ -398,6 +399,30 @@ USBH_StatusTypeDef USBH_LL_SubmitURB(USBH_HandleTypeDef *phost,
  */
 USBH_URBStateTypeDef USBH_LL_GetURBState(USBH_HandleTypeDef *phost, uint8_t pipe) {
 	return (USBH_URBStateTypeDef)HAL_HCD_HC_GetURBState((HCD_HandleTypeDef *)phost->pData, pipe);
+}
+
+/**
+ * @brief  Re-activate a pipe that waits after NAKs (USBH_URB_NAK_WAIT).
+ * @param  phost: Host handle
+ * @param  pipe: Pipe index
+ * @retval Status
+ */
+USBH_StatusTypeDef USBH_LL_ActivatePipe(USBH_HandleTypeDef *phost, uint8_t pipe) {
+	HAL_HCD_HC_Activate((HCD_HandleTypeDef *)phost->pData, pipe);
+	return USBH_OK;
+}
+
+/**
+ * @brief  Make a bulk IN pipe wait after NAKs (USBH_URB_NAK_WAIT) instead of being
+ *         re-activated in the interrupt. Call after the pipe is opened.
+ * @param  phost: Host handle
+ * @param  pipe: Pipe index
+ * @param  enable: 1 to wait, 0 for the default behavior
+ * @retval Status
+ */
+USBH_StatusTypeDef USBH_LL_SetNakWait(USBH_HandleTypeDef *phost, uint8_t pipe, uint8_t enable) {
+	HAL_HCD_HC_SetNakWait((HCD_HandleTypeDef *)phost->pData, pipe, enable);
+	return USBH_OK;
 }
 
 /**
