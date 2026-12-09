@@ -39,8 +39,8 @@ void StreamingWaveformDisplay::draw_sample(float sample) {
 	oversample_max = std::max(oversample_max, sample);
 
 	x_zoom_ctr += x_zoom;
-	if (x_zoom_ctr > 1.f) {
-		x_zoom_ctr = 0;
+	if (x_zoom_ctr >= 1.f) {
+		x_zoom_ctr--;
 
 		{
 			auto t = newest_sample.load();
