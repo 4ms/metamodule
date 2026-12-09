@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <reent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 // These are used by newlib to provide libc filesystem and io functions
 
@@ -103,5 +104,15 @@ int _mkdir(const char *path, mode_t /*mode*/) {
 // older plugins call this. Calling _mkdir_r here also links it in for the plugin API.
 int mkdir(const char *path, mode_t mode) {
 	return _mkdir_r(_REENT, path, mode);
+}
+
+// Not a newlib syscall: newlib declares fsync() in unistd.h but leaves it to the host
+int fsync(int fd) {
+	auto res = MetaModule::Filesystem::fsync(fd);
+	if (res < 0) {
+		pr_dbg("fsync(%d) returned %d\n", fd, res);
+		// Can debug fs errors here
+	}
+	return res;
 }
 }

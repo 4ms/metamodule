@@ -262,7 +262,7 @@ std::optional<size_t> FsSyscallProxy::write(FIL *fil, std::span<const char> buff
 	return buffer.size();
 }
 
-bool FsSyscallProxy::sync(FIL *fil) {
+FRESULT FsSyscallProxy::sync(FIL *fil) {
 	auto msg = IntercoreModuleFS::Sync{
 		.fil = *fil,
 	};
@@ -271,11 +271,11 @@ bool FsSyscallProxy::sync(FIL *fil) {
 
 	if (auto response = impl->get_response_or_timeout<IntercoreModuleFS::Sync>(msg, 8000)) {
 		*fil = response->fil;
-		return (response->res == FR_OK);
+		return response->res;
 	}
 
 	pr_err("Failed to send sync request\n");
-	return false;
+	return FR_TIMEOUT;
 }
 
 FRESULT FsSyscallProxy::mkdir(std::string_view path) {

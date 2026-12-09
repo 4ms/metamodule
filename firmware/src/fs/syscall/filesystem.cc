@@ -485,4 +485,42 @@ int write(int fd, const char *ptr, int len) {
 	return -1;
 }
 
+int fsync(int fd) {
+	if (fd == STDIN_FILENO || fd == STDOUT_FILENO || fd == STDERR_FILENO) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	auto file = FileDescManager::filedesc(fd);
+	if (!file) {
+		errno = EBADF;
+		return -1;
+	}
+
+	// Only files on the SD Card and USB drive are written through the M4.
+	// Modules can't write to the RAM disk, so there is nothing to sync there.
+	if (file->vol != Volume::SDCard && file->vol != Volume::USB)
+		return 0;
+
+	auto res = fs_proxy.sync(file->fatfil);
+
+	switch (res) {
+		case FR_OK:
+			return 0;
+		case FR_INVALID_OBJECT:
+			// The file is open, so the drive was removed (or removed and put back)
+			errno = ENODEV;
+			break;
+		case FR_TIMEOUT:
+			errno = ETIMEDOUT;
+			break;
+		default: // FR_DISK_ERR, FR_INT_ERR
+			errno = EIO;
+			break;
+	}
+
+	pr_err("fsync(%d) failed: %d\n", fd, (int)res);
+	return -1;
+}
+
 } // namespace MetaModule::Filesystem
