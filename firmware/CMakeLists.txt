@@ -71,7 +71,7 @@ add_custom_command(
   # newer than our declared output. Touch the output last so this command is
   # not considered out-of-date on every build.
   COMMAND ${CMAKE_COMMAND} -E touch ${SYMBOLS_FILE}
-  DEPENDS main.elf
+  DEPENDS main.elf ${API_SYMBOL_NAMES_FILE}
   COMMENT "Generating table of API symbol addresses and installing in firmware binary"
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
   VERBATIM USES_TERMINAL
