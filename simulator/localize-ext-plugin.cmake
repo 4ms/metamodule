@@ -80,7 +80,7 @@ else()
 		COMMAND_ERROR_IS_FATAL ANY
 	)
 	execute_process(
-		COMMAND ${OBJCOPY} ${rename_args} -w --keep-global-symbol=*init_${BRAND}* ${OUTPUT}.partial.o ${OUTPUT}
+		COMMAND ${OBJCOPY} ${rename_args} -w --keep-global-symbol=*init_${BRAND}* --remove-section=.group ${OUTPUT}.partial.o ${OUTPUT}
 		COMMAND_ERROR_IS_FATAL ANY
 	)
 endif()

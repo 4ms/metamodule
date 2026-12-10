@@ -160,13 +160,18 @@ Plugin::Plugin(std::string slug)
 Plugin::~Plugin() {
 	for (Model *model : models) {
 		// In VCV Rack: don't delete model because it's allocated once and referenced by a global.
+		// In Rack, you can't ever unload a plugin.
 
 		// In MetaModule: we need to delete the models when the Plugin is removed
 		pr_trace("Deleting Model %s (%p)\n", model->slug.c_str(), model);
 
-		auto removed_ok = MetaModule::ModuleFactory::unregisterModule(slug, model->slug);
-		if (!removed_ok) {
-			pr_warn("Failed to remove VCV module '%s' in brand '%s'\n", model->slug.c_str(), slug.c_str());
+		// Failure to remove a plugin module is expected, since unregisterBrand() is
+		// called before the Plugin is destructed. So if we find a module that wasn't
+		// deleted, report it to the console. It may indicate a mismatch of brand slugs.
+		if (MetaModule::ModuleFactory::unregisterModule(slug, model->slug)) {
+			pr_warn("Brand '%s' had a module '%s' that was not removed by unregisterBrand()\n",
+					slug.c_str(),
+					model->slug.c_str());
 		}
 		delete model;
 	}

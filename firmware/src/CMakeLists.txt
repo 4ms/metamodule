@@ -125,8 +125,9 @@ add_executable(
   ${FWDIR}/src/core_a7/async_thread_control.cc
   ${FWDIR}/src/core_a7/main.cc
   ${FWDIR}/src/core_a7/static_buffers.cc
+  ${FWDIR}/src/core_a7/copro_stack_usage.cc
   ${FWDIR}/src/core_a7/aux_core_main.cc
-  ${FWDIR}/src/console/uart_log.cc
+  ${FWDIR}/src/core_a7/uart_log.cc
   ${FWDIR}/src/audio/audio.cc
   ${FWDIR}/src/ryml_tests/patchlist_ryml_tests.cc
   ${FWDIR}/src/fs/fatfs/diskio.cc

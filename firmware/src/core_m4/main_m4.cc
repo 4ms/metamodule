@@ -1,5 +1,5 @@
 #include "conf/hsem_conf.hh"
-#include "console/uart_console_drain.hh"
+#include "uart_console_drain.hh"
 #include "controls.hh"
 #include "core_intercom/shared_memory.hh"
 #include "drivers/hsem.hh"

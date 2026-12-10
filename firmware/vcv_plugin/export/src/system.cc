@@ -4,6 +4,9 @@
 #include <filesystem>
 #include <sys/stat.h>
 #include <system.hpp>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 namespace rack::system
 {
@@ -132,10 +135,15 @@ bool createSymbolicLink(const std::string &target, const std::string &link) {
 	// return true;
 }
 
+// Files and empty directories can only be removed on the SD Card and USB drives
 bool remove(const std::string &path) {
-	// fs is read-only
-	return false;
-	// return fs::remove(fs::path(path));
+#ifdef _WIN32
+	std::error_code ec;
+	return fs::remove(fs::path(path), ec);
+#else
+	// unlink() reaches the firmware's _unlink() syscall
+	return ::unlink(path.c_str()) == 0;
+#endif
 }
 
 int removeRecursively(const std::string &pathStr) {

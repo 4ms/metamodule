@@ -36,12 +36,7 @@ public:
 				// Unregister the brand first, while the plugin code is still loaded.
 				// This destroys each module's CreateModuleFunc std::function, whose
 				// type-erasure manager (for a plugin's lambda) lives in the plugin's
-				// code. If we did this after erasing/poisoning the code, that manager
-				// call would jump into freed/poisoned memory (an 0xEAFFFFFE "bl ." spin)
-				// and hang -- which is native-plugin-only, since VCV plugins tear down
-				// their create-funcs earlier in ~Plugin.
-				// (For VCV plugins ~Plugin's per-module unregister then finds the brand
-				// already gone and logs a harmless "failed to remove module" warning.)
+				// code, so we have to do this before deallocating the CodeBuffer.
 				if (ModuleFactory::unregisterBrand(name) > 0)
 					pr_dbg("Unregistered brand %s\n", name.data());
 				else
@@ -61,19 +56,12 @@ public:
 					ramdisk.delete_file(file);
 				}
 
-				// Get the location of the code
-				auto plug = std::next(loaded_plugin_list.begin(), i);
-				auto code = std::span<uint32_t>(reinterpret_cast<uint32_t *>(plug->code.data()), plug->code.size() / 4);
+				// Unregister the plugin's unwind table
+				ExidxRegistry::unregister_range(reinterpret_cast<uintptr_t>(plugin.code.data()));
 
-				// Delete it
+				// Delete it. ~Plugin deletes the plugin's Models, and then the code is poisoned and freed
+				// (see LoadedPlugin and CodeBuffer)
 				loaded_plugin_list.erase(std::next(loaded_plugin_list.begin(), i));
-
-				// Skip the first two words -- malloc/free use these to tag the block
-				code = code.subspan(2);
-				pr_dbg("Clearing unallocated code block %p to %p (0x%x)\n", code.data(), code.end(), code.size_bytes());
-				for (auto &x : code) {
-					x = 0xEAFFFFFE; //bl .
-				}
 
 				break;
 			}
@@ -131,6 +119,8 @@ public:
 		return plugin_file_loader.plugin_name(idx);
 	}
 
+	// Also resets the loader to Idle, which aborts a plugin load in progress.
+	// While loading, use plugin_name() instead
 	PluginFileList const *found_plugin_list() {
 		return plugin_file_loader.found_plugin_list();
 	}

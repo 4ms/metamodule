@@ -210,6 +210,7 @@ HAL_StatusTypeDef HAL_HCD_HC_Init(HCD_HandleTypeDef *hhcd,
 
   __HAL_LOCK(hhcd);
   hhcd->hc[ch_num].do_ping = 0U;
+  hhcd->hc[ch_num].NakWait = 0U;
   hhcd->hc[ch_num].dev_addr = dev_address;
   hhcd->hc[ch_num].max_packet = mps;
   hhcd->hc[ch_num].ch_num = ch_num;
@@ -255,6 +256,48 @@ HAL_StatusTypeDef HAL_HCD_HC_Halt(HCD_HandleTypeDef *hhcd, uint8_t ch_num)
   __HAL_UNLOCK(hhcd);
 
   return status;
+}
+
+/** @brief  Activate a host channel.
+  * @param  hhcd HCD handle
+  * @param  ch_num Channel number.
+  *         This parameter can be a value from 1 to 15
+  * @retval HAL status
+  */
+HAL_StatusTypeDef HAL_HCD_HC_Activate(HCD_HandleTypeDef *hhcd, uint8_t ch_num)
+{
+  HAL_StatusTypeDef status = HAL_OK;
+
+  __HAL_LOCK(hhcd);
+  /* MetaModule: ST passes hc[ch_num].ch_dir, which this HAL does not have.
+     USB_HC_Activate() does not use the direction. */
+  (void)USB_HC_Activate(hhcd->Instance, (uint8_t)ch_num, hhcd->hc[ch_num].ep_is_in);
+  __HAL_UNLOCK(hhcd);
+
+  return status;
+}
+
+/**
+  * @brief  MetaModule: let a bulk IN channel wait after NAKs instead of being
+  *         re-activated in the interrupt. After HAL_HCD_CHANNEL_NAK_COUNT NAKs the
+  *         URB state becomes URB_NAK_WAIT and the caller re-activates the channel
+  *         with HAL_HCD_HC_Activate(). The STM32H7 HAL does this for every bulk and
+  *         control IN channel when USE_HAL_HCD_IN_NAK_AUTO_ACTIVATE_DISABLE is set.
+  *         HAL_HCD_HC_Init() turns it off.
+  * @param  hhcd HCD handle
+  * @param  ch_num Channel number.
+  *         This parameter can be a value from 1 to 15
+  * @param  enable 1 to wait after NAKs, 0 to re-activate at once (default)
+  * @retval HAL status
+  */
+HAL_StatusTypeDef HAL_HCD_HC_SetNakWait(HCD_HandleTypeDef *hhcd, uint8_t ch_num, uint8_t enable)
+{
+  __HAL_LOCK(hhcd);
+  hhcd->hc[ch_num].NakWait = (enable != 0U) ? 1U : 0U;
+  hhcd->hc[ch_num].NakCnt = 0U;
+  __HAL_UNLOCK(hhcd);
+
+  return HAL_OK;
 }
 
 /**
@@ -1200,6 +1243,7 @@ static void HCD_HC_IN_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum)
   else if ((USBx_HC(ch_num)->HCINT & USB_OTG_HCINT_ACK) == USB_OTG_HCINT_ACK)
   {
     __HAL_HCD_CLEAR_HC_INT(ch_num, USB_OTG_HCINT_ACK);
+    hhcd->hc[ch_num].NakCnt = 0U;
   }
   else if ((USBx_HC(ch_num)->HCINT & USB_OTG_HCINT_STALL) == USB_OTG_HCINT_STALL)
   {
@@ -1239,6 +1283,7 @@ static void HCD_HC_IN_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum)
 
     hhcd->hc[ch_num].state = HC_XFRC;
     hhcd->hc[ch_num].ErrCnt = 0U;
+    hhcd->hc[ch_num].NakCnt = 0U;
     __HAL_HCD_CLEAR_HC_INT(ch_num, USB_OTG_HCINT_XFRC);
 
     if ((hhcd->hc[ch_num].ep_type == EP_TYPE_CTRL) ||
@@ -1320,11 +1365,29 @@ static void HCD_HC_IN_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum)
     {
       hhcd->hc[ch_num].urb_state  = URB_NOTREADY;
 
-      /* re-activate the channel */
-      tmpreg = USBx_HC(ch_num)->HCCHAR;
-      tmpreg &= ~USB_OTG_HCCHAR_CHDIS;
-      tmpreg |= USB_OTG_HCCHAR_CHENA;
-      USBx_HC(ch_num)->HCCHAR = tmpreg;
+      /* MetaModule: in the STM32H7 HAL this block is under
+         #if USE_HAL_HCD_IN_NAK_AUTO_ACTIVATE_DISABLE, for every channel. Here it is
+         enabled per channel with HAL_HCD_HC_SetNakWait(). */
+      if (hhcd->hc[ch_num].NakWait != 0U)
+      {
+        hhcd->hc[ch_num].NakCnt++;
+      }
+
+      if ((hhcd->hc[ch_num].NakWait != 0U) &&
+          (hhcd->hc[ch_num].NakCnt >= HAL_HCD_CHANNEL_NAK_COUNT))
+      {
+        hhcd->hc[ch_num].state = HC_IDLE;
+        hhcd->hc[ch_num].urb_state = URB_NAK_WAIT;
+        hhcd->hc[ch_num].NakCnt = 0U;
+      }
+      else
+      {
+        /* re-activate the channel */
+        tmpreg = USBx_HC(ch_num)->HCCHAR;
+        tmpreg &= ~USB_OTG_HCCHAR_CHDIS;
+        tmpreg |= USB_OTG_HCCHAR_CHENA;
+        USBx_HC(ch_num)->HCCHAR = tmpreg;
+      }
     }
     else if (hhcd->hc[ch_num].state == HC_BBLERR)
     {

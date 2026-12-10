@@ -3,6 +3,8 @@
 #include "core_intercom/intercore_devicesettings_message.hh"
 #include "core_intercom/intercore_message.hh"
 #include "core_intercom/intercore_modulefs_message.hh"
+#include "ld.h"
+#include "memory/ram_buffer.hh"
 #include "param_block.hh"
 #include "patch_file/patch_dir_list.hh"
 #include "sync_params.hh"
@@ -96,5 +98,10 @@ void init() {
 }
 
 }; // namespace StaticBuffers
+
+// The FW buffer region (non-cacheable)
+std::span<uint8_t> get_ram_buffer() {
+	return {reinterpret_cast<uint8_t *>(_FWBUFFER), FWBUFFER_SZ};
+}
 
 } // namespace MetaModule

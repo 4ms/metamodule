@@ -119,6 +119,12 @@ USBH_StatusTypeDef USBH_MIDI_InterfaceInit(USBH_HandleTypeDef *phost)
 	host.open_pipe(MSHandle->DataItf.OutEP, EndPointType::Bulk);
 	host.open_pipe(MSHandle->DataItf.InEP, EndPointType::Bulk);
 
+#if defined(USBH_IN_NAK_PROCESS) && (USBH_IN_NAK_PROCESS == 1U)
+	// An idle device NAKs every IN token. Poll it once per USBH_NAK_SOF_COUNT + 1
+	// (micro)frames instead of re-activating the channel in the OTG interrupt.
+	host.set_nak_wait(MSHandle->DataItf.InEP, true);
+#endif
+
 	MSHandle->state = MidiStreamingState::Idle;
 
 	host.set_toggle(MSHandle->DataItf.OutEP, 0);
@@ -429,6 +435,11 @@ static void MIDI_ProcessReception(USBH_HandleTypeDef *phost)
 
 		case MidiStreamingDataState::ReceiveData:
 			USBH_BulkReceiveData(phost, MSHandle->pRxData, MSHandle->DataItf.InEP.size, MSHandle->DataItf.InEP.pipe);
+
+#if defined(USBH_IN_NAK_PROCESS) && (USBH_IN_NAK_PROCESS == 1U)
+			phost->NakTimer = phost->Timer;
+#endif
+
 			MSHandle->data_rx_state = MidiStreamingDataState::ReceiveDataWait;
 			break;
 
@@ -453,6 +464,16 @@ static void MIDI_ProcessReception(USBH_HandleTypeDef *phost)
 				(void)osMessageQueuePut(phost->os_event, &phost->os_msg, 0U, NULL);
 #endif
 			}
+#if defined(USBH_IN_NAK_PROCESS) && (USBH_IN_NAK_PROCESS == 1U)
+			else if (URB_Status == USBH_URB_NAK_WAIT) {
+				MSHandle->data_rx_state = MidiStreamingDataState::ReceiveDataWait;
+
+				if ((phost->Timer - phost->NakTimer) > phost->NakTimeout) {
+					phost->NakTimer = phost->Timer;
+					USBH_ActivatePipe(phost, MSHandle->DataItf.InEP.pipe);
+				}
+			}
+#endif
 			break;
 
 		default:

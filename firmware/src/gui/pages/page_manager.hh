@@ -220,6 +220,11 @@ public:
 			if (!info.open_patch_manager.get_view_patch())
 				leave_patch_pages();
 
+			// The missing plugins popup can be shown over any page: Back answers it,
+			// and the page doesn't see the Back press
+			if (missing_plugins.is_visible() && gui_state.back_button.is_just_released())
+				missing_plugins.cancel();
+
 			cur_page->update();
 
 			// Don't let old events do surprising things when you change pages

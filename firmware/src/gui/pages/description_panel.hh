@@ -84,7 +84,12 @@ struct PatchDescriptionPanel {
 
 	void prepare_focus(lv_group_t *base_group) {
 		parent_group = base_group;
-		lv_hide(ui_DescriptionPanel);
+
+		// The patch is being redrawn (e.g. its file changed on disk) while the panel is open:
+		if (is_visible())
+			hide();
+		else
+			lv_hide(ui_DescriptionPanel);
 	}
 
 	void set_patch(PatchData *cur_patch) {
@@ -191,6 +196,7 @@ struct PatchDescriptionPanel {
 	}
 
 	void hide() {
+		close_dropdowns();
 		load_balance_panel.hide();
 		lv_hide(ui_DescriptionPanel);
 		lv_hide(ui_DescriptionEditPanel);
@@ -203,6 +209,14 @@ struct PatchDescriptionPanel {
 	}
 
 private:
+	void close_dropdowns() {
+		for (auto drop : {poly_drop, suggest_sr_drop, suggest_bs_drop}) {
+			if (drop && lv_dropdown_is_open(drop))
+				lv_dropdown_close(drop);
+		}
+		lv_group_set_editing(group, false);
+	}
+
 	void create_controls() {
 		// Max MIDI poly channels dropdown
 		poly_cont = create_labeled_dropdown(ui_DescriptionPanel);

@@ -101,9 +101,11 @@ struct KnobMapPage : PageBase {
 		lv_obj_set_y(ui_Keyboard, 1);
 
 		patch = patches.get_view_patch();
+		has_valid_map = false;
 
-		view_set_idx = args.view_knobset_id.value_or(view_set_idx);
+		view_set_idx = args.view_knobset_id.value_or(0);
 		if (view_set_idx != PatchData::MIDIKnobSet && view_set_idx >= patch->knob_sets.size()) {
+			page_list.request_last_page(); // knob set no longer exists
 			return;
 		}
 
@@ -132,9 +134,12 @@ struct KnobMapPage : PageBase {
 		{
 			map = *it;
 		} else {
+			page_list.request_last_page(); // mapping was removed (e.g. Back+encoder in Module View)
 			pr_err("KnobMapPage: Panel knob %u not found in knob set %d\n", param_id.value(), view_set_idx);
 			return;
 		}
+
+		has_valid_map = true;
 
 		// Title
 		auto fullname = get_full_element_name(map.module_id, map.param_id, ElementType::Param, *patch);
@@ -168,7 +173,8 @@ struct KnobMapPage : PageBase {
 				opts += " (" + std::to_string(num_pos) + ")";
 			lv_dropdown_set_options(behavior_dropdown, opts.c_str());
 
-			auto curve = map.curve_type <= MappedKnob::CurveType::Cycle ? map.curve_type : MappedKnob::CurveType::Normal;
+			auto curve =
+				map.curve_type <= MappedKnob::CurveType::Cycle ? map.curve_type : MappedKnob::CurveType::Normal;
 			lv_dropdown_set_selected(behavior_dropdown, curve);
 
 		} else {
@@ -211,6 +217,9 @@ struct KnobMapPage : PageBase {
 	}
 
 	void update() override {
+		if (!has_valid_map)
+			return;
+
 		if (gui_state.back_button.is_just_released()) {
 
 			if (keyboard_entry.is_visible()) {
@@ -330,6 +339,8 @@ private:
 	}
 
 	void commit_map() {
+		if (!has_valid_map)
+			return;
 		patch_mod_queue.put(ModifyMapping{.map = map, .set_id = view_set_idx});
 		patch->add_update_mapped_knob(view_set_idx, map);
 		patches.mark_view_patch_modified();
@@ -348,6 +359,8 @@ private:
 
 	void show_keyboard() {
 		keyboard_entry.show_keyboard(ui_AliasTextArea, [this](std::string_view text) {
+			if (!has_valid_map)
+				return;
 			map.alias_name = lv_textarea_get_text(ui_AliasTextArea);
 			patch->add_update_mapped_knob(view_set_idx, map);
 			patches.mark_view_patch_modified();
@@ -374,6 +387,9 @@ private:
 		if (!page)
 			return;
 
+		if (!page->has_valid_map)
+			return;
+
 		// Note: we keep args.mappedknob_id the same as it was when this page was loaded
 		page->args.view_knobset_id = page->view_set_idx;
 		page->page_list.request_new_page(PageId::KnobSetView, page->args);
@@ -384,6 +400,9 @@ private:
 			return;
 		auto page = static_cast<KnobMapPage *>(event->user_data);
 		if (!page)
+			return;
+
+		if (!page->has_valid_map)
 			return;
 
 		page->args.module_id = page->map.module_id;
@@ -399,6 +418,9 @@ private:
 		if (!page)
 			return;
 
+		if (!page->has_valid_map)
+			return;
+
 		page->del_popup.show(
 			[page](bool ok) {
 				if (!ok)
@@ -407,10 +429,16 @@ private:
 				page->patch_mod_queue.put(RemoveMapping{.map = page->map, .set_id = page->view_set_idx});
 				page->patches.mark_view_patch_modified();
 
-				if (!page->patch->remove_mapping(page->view_set_idx, page->map))
+				if (!page->patch->remove_mapping(page->view_set_idx, page->map)) {
 					pr_err("Could not delete mapping\n");
-				else
+				} else {
+					// Remove the knob set if that was its last mapping
+					if (page->remove_empty_view_knobset(page->view_set_idx)) {
+						if (page->patch_is_playing(page->args.patch_loc_hash))
+							page->patch_mod_queue.put(RemoveEmptyKnobSet{.set_id = page->view_set_idx});
+					}
 					page->page_list.request_last_page();
+				}
 			},
 			"Are you sure you want to delete this mapping?",
 			"Trash");
@@ -475,6 +503,7 @@ private:
 
 	bool is_actively_playing = false;
 	bool is_patch_playing = false;
+	bool has_valid_map = false;
 
 	KeyboardEntry keyboard_entry;
 };

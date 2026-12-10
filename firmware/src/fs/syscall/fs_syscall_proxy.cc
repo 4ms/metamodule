@@ -80,29 +80,49 @@ uint64_t FsSyscallProxy::seek(FIL *fil, int offset, int whence) {
 }
 
 std::optional<size_t> FsSyscallProxy::read(FIL *fil, std::span<char> buffer) {
-	auto bytes_to_read = buffer.size();
+	fs_trace("A7: read %p into {%p, +%zu}, max %zu\n", fil, buffer.data(), buffer.size(), impl->file_buffer().size());
 
-	if (bytes_to_read > impl->file_buffer().size()) {
-		pr_err("Cannot f_read %d bytes, max is %zu\n", bytes_to_read, impl->file_buffer().size());
-		return {};
-	}
+	// Read in chunks that are <= shared buffer
+	size_t total_read = 0;
 
-	auto msg = IntercoreModuleFS::Read{
-		.fil = *fil,
-		.buffer = impl->file_buffer().subspan(0, bytes_to_read),
-	};
+	while (total_read < buffer.size()) {
+		auto bytes_to_read = std::min(buffer.size() - total_read, impl->file_buffer().size());
 
-	fs_trace("A7: read %p into {%p, +%zu}\n", fil, buffer.data(), buffer.size());
+		auto msg = IntercoreModuleFS::Read{
+			.fil = *fil,
+			.buffer = impl->file_buffer().subspan(0, bytes_to_read),
+		};
 
-	if (auto response = impl->get_response_or_timeout<IntercoreModuleFS::Read>(msg, 3000)) {
-		std::copy(response->buffer.begin(), std::next(response->buffer.begin(), response->bytes_read), buffer.data());
+		auto response = impl->get_response_or_timeout<IntercoreModuleFS::Read>(msg, 3000);
+		if (!response) {
+			pr_err("Failed to send read request\n");
+			// What was read already is in buffer
+			if (total_read > 0)
+				return total_read;
+			return {};
+		}
+
+		std::copy(response->buffer.begin(),
+				  std::next(response->buffer.begin(), response->bytes_read),
+				  std::next(buffer.begin(), total_read));
 
 		*fil = response->fil;
-		return response->bytes_read;
+		total_read += response->bytes_read;
+
+		if (response->res != FR_OK) {
+			pr_err("A7: read responded with error: %d\n", response->res);
+			// What was read already is in buffer
+			if (total_read > 0)
+				return total_read;
+			return {};
+		}
+
+		// End of file
+		if (response->bytes_read < bytes_to_read)
+			break;
 	}
 
-	pr_err("Failed to send read request\n");
-	return {};
+	return total_read;
 }
 
 int FsSyscallProxy::close(FIL *fil) {
@@ -277,22 +297,23 @@ FRESULT FsSyscallProxy::mkdir(std::string_view path) {
 	return FR_TIMEOUT;
 }
 
-bool FsSyscallProxy::unlink(std::string_view path) {
-	if (path.length() == 0)
-		return false;
+FRESULT FsSyscallProxy::unlink(std::string_view path) {
+	// A path too long for the message would be truncated, deleting the wrong file
+	if (path.length() == 0 || path.length() > decltype(IntercoreModuleFS::Unlink::path)::capacity)
+		return FR_INVALID_NAME;
 
 	auto msg = IntercoreModuleFS::Unlink{
 		.path = path,
 	};
 
-	fs_trace("A7: unlink %.*s\n", path.data(), path.size());
+	fs_trace("A7: unlink %.*s\n", (int)path.size(), path.data());
 
 	if (auto response = impl->get_response_or_timeout<IntercoreModuleFS::Unlink>(msg, 2000)) {
-		return response->res == FR_OK;
+		return response->res;
 	}
 
 	pr_err("Failed to send unlink request\n");
-	return false;
+	return FR_TIMEOUT;
 }
 
 // TODO: implement these and provide a public API

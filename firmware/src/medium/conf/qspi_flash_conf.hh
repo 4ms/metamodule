@@ -28,6 +28,10 @@ constexpr mdrivlib::QSPIFlashConfig qspi_patchflash_conf = {
 	.bank = mdrivlib::QSPIFlashConfig::Bank1,
 };
 
+//182001 or 186001 or 1840EF
+constexpr uint32_t qspi_patchflash_chip_id = 0x180001;
+constexpr uint32_t qspi_patchflash_chip_id_mask = 0x00180001;
+
 // constexpr mdrivlib::QSPIFlashConfig qspi_flash_conf = {
 // 	.io0 = {GPIO::H, PinNum::_2, PinAF::AltFunc9},
 // 	.io1 = {GPIO::H, PinNum::_3, PinAF::AltFunc9},

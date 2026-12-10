@@ -571,6 +571,10 @@ USBH_StatusTypeDef USBH_Process(USBH_HandleTypeDef *phost)
 
       phost->device.speed = (uint8_t)USBH_LL_GetSpeed(phost);
 
+#if defined (USBH_IN_NAK_PROCESS) && (USBH_IN_NAK_PROCESS == 1U)
+      phost->NakTimeout = USBH_NAK_SOF_COUNT;
+#endif /* defined (USBH_IN_NAK_PROCESS) && (USBH_IN_NAK_PROCESS == 1U) */
+
       phost->gState = HOST_ENUMERATION;
 
       phost->Control.pipe_out = USBH_AllocPipe(phost, 0x00U);

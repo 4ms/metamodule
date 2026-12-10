@@ -22,7 +22,7 @@ add_executable(
   ${M4DIR}/main_m4.cc
   ${M4DIR}/write.cc
   ${M4DIR}/system_stm32mp1xx.c
-  ${FWDIR}/src/console/uart_log.cc
+  ${FWDIR}/src/core_a7/uart_log.cc
   ${FWDIR}/src/core_intercom/shared_memory.cc
   ${FWDIR}/src/fs/fatfs/diskio.cc
   ${FWDIR}/src/fs/fatfs/fattime.cc

@@ -1,14 +1,12 @@
 #pragma once
-#include "ld.h"
 #include <cstdint>
 #include <span>
 
 namespace MetaModule
 {
 
-// non-cachable RAM buffer for loading files
-inline std::span<uint8_t> get_ram_buffer() {
-	return {reinterpret_cast<uint8_t *>(_FWBUFFER), FWBUFFER_SZ};
-}
+// Non-cacheable RAM buffer for loading files. Each target defines it (MP1: core_a7/static_buffers.cc, from its
+// FW buffer region).
+std::span<uint8_t> get_ram_buffer();
 
 } // namespace MetaModule

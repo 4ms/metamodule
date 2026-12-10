@@ -18,10 +18,13 @@ struct PluginFiniArray {
 };
 
 struct LoadedPlugin {
+	// Declared first so it's destroyed last: ~Plugin deletes the plugin's Models,
+	// whose destructors and vtables are in this code.
+	CodeBuffer code;
+
 	PluginFile fileinfo;
 	rack::plugin::Plugin rack_plugin;
 	std::vector<std::string> loaded_files;
-	CodeBuffer code;
 	PluginFiniArray fini_array;
 };
 
