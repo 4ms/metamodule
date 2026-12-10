@@ -9,6 +9,7 @@
 #include "aux_core.hh"
 #include "console.hh"
 #include "console/uart_log.hh"
+#include "coreproc_plugin/async_thread_control.hh"
 #include "audio_cores.hh"
 #include "core_a7/dev_drive_service.hh"
 #include "core_a7/device_settings_proxy.hh"
@@ -162,6 +163,9 @@ void run_aux_core(AuxCoreObjects const &objects) {
 	GuiElementsReader gui_elements_reader{objects.patch_player, ui};
 
 	ui.preload_plugins(plugin_manager);
+
+	// The modules' async tasks: this core's share (async_thread_control.cc)
+	start_module_threads();
 
 	ui.start();
 	printf("GUI started. Navigate with the control encoder and Back button, or the console: arrows (or a/d) "

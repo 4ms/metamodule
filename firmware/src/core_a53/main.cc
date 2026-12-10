@@ -9,6 +9,7 @@
 #include "console.hh"
 #include "console/uart_log.hh"
 #include "console_drain.hh"
+#include "coreproc_plugin/async_thread_control.hh"
 #include "copro.hh"
 #include "git_version.h"
 #include "ld.h"
@@ -68,6 +69,9 @@ int main() {
 							 StaticBuffers::param_blocks,
 							 patch_mod_queue};
 	audio.set_calibration(cal);
+
+	// The modules' async tasks: this core's share (and the handler for core 1's), before core 1 starts
+	start_module_threads();
 
 	// Cores 2 and 3 play their parts of the patch (core 0 plays the rest). Before core 1 starts the GUI, which loads
 	// patches.
