@@ -75,6 +75,10 @@ interface) only has its startup line and fault reports.
   patches. Sloth Drone plays at 19% load this way, 29% with MP2's layout (core 0, and core 1 by SGI with the GUI).
   Later: switch to 4 cores (core 1 by SGI) when the load nears 100%, and try "static plus stealing" (a core that
   finishes early takes modules from another's list).
+- **Modules' async threads** (`src/core_a53/async_thread_control.cc`): as on MP1, a 2kHz timer interrupt runs
+  them, here each core's own generic timer (the EL1 physical timer). Core 0 runs the tasks of modules that play on
+  core 0 (the audio's interrupt preempts them); core 1 runs the others' (they interrupt the GUI). Not cores 2 and 3:
+  a task would hold up their polling. Pausing (for a patch load) is a flag each core's interrupt checks.
 - **M7:** patch storage (MP1's `PatchStorage`, as MP2's M33 runs it: `src/core_m7/storage_messages.hh`) on the SD
   card (uSDHC2) and the NOR flash volume (LittleFS, as MP1 and MP2, at the same offsets: `src/fs/norflash_layout.hh`).
   The NOR flash is on FlexSPI (mdrivlib's `target/imx8mn/drivers/flexspi_nor.hh`, under prox's
@@ -89,14 +93,18 @@ interface) only has its startup line and fault reports.
     which has the API of ST's HAL PCD (`target/imx8mn/drivers/usb_pcd.h`), so `src/core_m7/usbd_conf.cc` is MP2's with
     a few changes. While a computer has the USB console open, it gets the console instead of the UART (the A53s and
     the M7 share that flag: `console/console_routing.hh`).
-  - As a host (a device is attached, and we source VBUS): a USB MIDI device or a USB drive, one at a time (no hubs),
-    as MP1: MP1's `UsbHostManager` (`src/core_m7/usb/usb_host_manager.hh`, without the 5V pin) and class drivers, on
-    the ST USB Host Library. The low level is mdrivlib's EHCI driver, which has the API of ST's HAL HCD
+  - As a host (a device is attached, and we source VBUS): a USB MIDI device or a USB drive, as MP1: MP1's
+    `UsbHostManager` (`src/core_m7/usb/usb_host_manager.hh`, without the 5V pin) and class drivers, on the ST USB Host
+    Library. The low level is mdrivlib's EHCI driver, which has the API of ST's HAL HCD
     (`target/imx8mn/drivers/usb_hcd.h`), so `src/core_m7/usbh_conf.cc` is MP1's. The USB drive is a patch volume.
+  - Hubs (`src/usb/hub_host.hh`): behind a hub, one MIDI device and one USB drive at once, and a hub behind that hub
+    (two levels). Each device has its own host handle, sharing the EHCI driver (`usbh_conf.cc`). A second device of
+    the same class, or a hub behind the second hub, is skipped. Not working yet: a full speed hub behind a high speed
+    one hangs the M7.
   - USB MIDI goes to and from the patch (`src/core_m7/panel_controls.hh`: MP2's PanelControls, MIDI only so far).
 - **Not yet:** the panel's controls, the p1's USB-C controller (FUSB302: the p1 build is a USB device whenever VBUS is
-  present), USB hubs more then 1 level deep (hubs behind hubs), DIN5 MIDI, jack sense, the p1's panel (its timing and init sequence), the p1's NOR flash (conf/qspi_flash_conf.hh), WiFi, async
-  module threads, libc file access to the SD card from modules.
+  present), USB hubs more than 2 levels deep, DIN5 MIDI, jack sense, the p1's panel (its timing and init sequence), the p1's NOR flash (conf/qspi_flash_conf.hh), WiFi,
+  libc file access to the SD card from modules.
 
 ## Display
 
