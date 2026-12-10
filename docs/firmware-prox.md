@@ -85,6 +85,11 @@ interface) only has its startup line and fault reports.
   `src/prox/drivers/qspi_flash_driver.hh`): the EVK's MT25QU256 (32MB), at 66MHz, quad reads. A blank flash is
   formatted at boot, with the default patches. The calibration data in it isn't read yet (the A53s would need it
   from the M7): the defaults are used.
+- **M7, modules' file access:** as MP1's M4, the M7 does the modules' libc file access on the SD card and USB drive
+  (`fopen("sdc:/...")` etc.: `src/fs/module_fs_message_handler.hh`). The A53s send each call to it
+  (`src/fs/syscall/fs_syscall_proxy.cc`, through `src/prox/fs_proxy.hh`) on two channels, with a 128KB buffer each:
+  one for core 0, and one for the other cores. Cores 2 and 3 share core 1's, so a module that opens a file in its
+  `update()` on one of them could collide with a request from core 1.
 - **M7, USB:** as on MP1 and MP2, on the USB OTG1 port (the EVK's USB-C data port, not the power one). The EVK's
   USB-C port controller, a PTN5110 (`lib/mdrivlib/drivers/tcpci.hh`), decides the role, as the p1's FUSB302 does on
   MP1 and MP2 (`src/core_m7/usb/usb_manager.hh`). The GUI's USB role setting picks dual role, host only or device only.
@@ -103,8 +108,7 @@ interface) only has its startup line and fault reports.
     one hangs the M7.
   - USB MIDI goes to and from the patch (`src/core_m7/panel_controls.hh`: MP2's PanelControls, MIDI only so far).
 - **Not yet:** the panel's controls, the p1's USB-C controller (FUSB302: the p1 build is a USB device whenever VBUS is
-  present), USB hubs more than 2 levels deep, DIN5 MIDI, jack sense, the p1's panel (its timing and init sequence), the p1's NOR flash (conf/qspi_flash_conf.hh), WiFi,
-  libc file access to the SD card from modules.
+  present), USB hubs more than 2 levels deep, DIN5 MIDI, jack sense, the p1's panel (its timing and init sequence), the p1's NOR flash (conf/qspi_flash_conf.hh), WiFi.
 
 ## Display
 
