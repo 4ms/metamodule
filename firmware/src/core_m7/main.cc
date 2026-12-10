@@ -6,7 +6,8 @@
 //
 // So far:
 // - storage: MP1's PatchStorage answers the A53s' FileStorageProxy requests (storage_messages.hh). Volumes: the SD
-//   card, and the NOR flash (on FlexSPI: prox/drivers/qspi_flash_driver.hh).
+//   card, and the NOR flash (on FlexSPI: prox/drivers/qspi_flash_driver.hh). And as MP1's M4, the modules' libc file
+//   access on the SD card and USB drive (fs/module_fs_message_handler.hh).
 // - console: as on MP1 and MP2, we write our console output to a buffer in shared memory. The A53s send it on to the
 //   main console (core_a53/console_drain.hh), since TF-A gives the M7 no access to it. Before that, and for faults,
 //   we use our own UART (console.hh). When a computer opens the USB console, it gets them all instead.
@@ -26,6 +27,7 @@
 #include "drivers/cache.hh"
 #include "drivers/stm32xx.h"
 #include "fs/fatfs/sd_host.hh"
+#include "fs/module_fs_message_handler.hh"
 #include "panel_controls.hh"
 #include "storage_messages.hh"
 #include "usb/device_settings_messages.hh"
@@ -68,6 +70,8 @@ int main() {
 	SharedMemoryS::ptrs.dev_drive_msgs = index.dev_drive_msgs.get();
 	SharedMemoryS::ptrs.icc_device_settings_message = index.device_settings_message.get();
 	SharedMemoryS::ptrs.usb_connection_status = index.usb_connection_status.get();
+	SharedMemoryS::ptrs.icc_modulefs_message_core0 = &index.module_fs_messages.get()[0];
+	SharedMemoryS::ptrs.icc_modulefs_message_core1 = &index.module_fs_messages.get()[1];
 
 	//
 	// Console: our printf() goes into our console buffer, which the A53s send on to the main console (UART2, which
@@ -130,6 +134,10 @@ int main() {
 	storage.process();
 	printf("M7: patch storage ready (%lu ms)\n", (unsigned long)(HAL_GetTick() - start));
 
+	// Modules' libc file access on the SD card and USB drive (fopen("sdc:/..."), etc), as MP1's M4
+	static ModuleFSMessageHandler module_fs_messages{SharedMemoryS::ptrs.icc_modulefs_message_core0,
+													 SharedMemoryS::ptrs.icc_modulefs_message_core1};
+
 	// USB settings from the GUI, and the connection status for it (same as MP1's M4 and MP2's M33 main loops)
 	static DeviceSettingsMessages device_settings{SharedMemoryS::ptrs.icc_device_settings_message};
 	UsbConnection last_published_conn = UsbConnection::None;
@@ -145,6 +153,7 @@ int main() {
 	while (true) {
 		sd.process();
 		storage.process();
+		module_fs_messages.process();
 
 #ifdef PROX_EVK
 		// Once the A53s have the DSI stream running: restart the HDMI bridge's timing generator, so its line timing

@@ -4,6 +4,7 @@
 #include "console/concurrent_buffer.hh"
 #include "core_intercom/intercore_devicesettings_message.hh"
 #include "core_intercom/intercore_message.hh"
+#include "core_intercom/intercore_modulefs_message.hh"
 #include "fs/dir_tree.hh"
 #include "param_block.hh"
 #include "lvgl.h"
@@ -37,6 +38,12 @@ extern std::array<char, 256 * 1024> storage_list_buffer;
 
 // The developer drive's handoff between the USB device (M7) and the A53s (DevDriveService)
 extern DevDriveBlock dev_drive_block;
+
+// Modules' libc file access on the SD card and USB drive, which the M7 does (fs_proxy.hh): a message and a buffer for
+// each of the two channels, as MP1's (core_a7/static_buffers.hh)
+extern std::array<IntercoreModuleFS::IccMessage, 2> module_fs_messages;
+extern std::array<uint8_t, 128 * 1024> module_fs_buffer_core0;
+extern std::array<uint8_t, 128 * 1024> module_fs_buffer_core1;
 
 // The file browser's directory listing (FileStorageProxy fills it in from what the M7 sends)
 extern DirTree<FileEntry> dir_tree;

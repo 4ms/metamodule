@@ -17,6 +17,11 @@ __attribute__((section(".sharedmem"))) std::array<char, 256 * 1024> storage_list
 
 __attribute__((section(".sharedmem"))) DevDriveBlock dev_drive_block;
 
+// Modules' libc file access (fs_proxy.hh): the messages to the M7, and the buffers it reads into and writes from
+__attribute__((section(".sharedmem"))) std::array<IntercoreModuleFS::IccMessage, 2> module_fs_messages;
+__attribute__((section(".sharedmem"))) std::array<uint8_t, 128 * 1024> module_fs_buffer_core0;
+__attribute__((section(".sharedmem"))) std::array<uint8_t, 128 * 1024> module_fs_buffer_core1;
+
 DirTree<FileEntry> dir_tree;
 
 // The M7 reads files into it, so it's in memory shared with the M7. Same size as MP1's FW buffer.

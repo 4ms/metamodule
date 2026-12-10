@@ -1,5 +1,6 @@
 #pragma once
 #include "core_intercom/intercore_devicesettings_message.hh"
+#include "core_intercom/intercore_modulefs_message.hh"
 #include "core_intercom/intercore_types.hh"
 #include "ld.h"
 #include "param_block.hh"
@@ -35,6 +36,10 @@ struct SharedIndex {
 	InterCorePtr32<UsbConnectionStatusBlock> usb_connection_status; // USB status: M33 -> GUI (A35)
 	InterCorePtr32<ConcurrentBuffer> console_buffers; // [3]: A35 core 0, A35 core 1, M33 -> M33 (console)
 
+	// prox: [2]: modules' libc file access on the SD card and USB drive, A53s -> M7 (fs/syscall/fs_syscall_proxy.cc,
+	// fs/module_fs_message_handler.hh). (Not on MP2 yet)
+	InterCorePtr32<IntercoreModuleFS::IccMessage> module_fs_messages;
+
 	// prox: the USB console (M7) is sending the console buffers, not the UART drain (A53s): see console_routing.hh.
 	// (On MP2, the M33 does both.)
 	volatile uint32_t usb_console_active;
@@ -43,7 +48,7 @@ struct SharedIndex {
 	// timing generator, so it starts in step with the DSI stream (core_m7/main.cc).
 	volatile uint32_t display_started;
 };
-static_assert(sizeof(SharedIndex) == 36);
+static_assert(sizeof(SharedIndex) == 40);
 
 // The console buffers: for all cores, so the same layout on the A35 and the M33
 inline constexpr unsigned NumConsoleBuffers = 3;

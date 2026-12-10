@@ -58,6 +58,8 @@ inline bool start_m7() {
 	// The shared objects, in .sharedmem, and the index of pointers to them that the M7 reads
 	StaticBuffers::storage_message = {};
 	StaticBuffers::dev_drive_block.reset();
+	for (auto &msg : StaticBuffers::module_fs_messages)
+		msg = IntercoreModuleFS::IccMessage{};
 
 	auto &index = shared_index();
 	index.storage_message = &StaticBuffers::storage_message;
@@ -66,6 +68,7 @@ inline bool start_m7() {
 	index.device_settings_message = &StaticBuffers::icc_device_settings_message;
 	index.usb_connection_status = &StaticBuffers::usb_connection_status;
 	index.console_buffers = StaticBuffers::console_buffers.data();
+	index.module_fs_messages = StaticBuffers::module_fs_messages.data();
 	index.usb_console_active = 0;
 	index.display_started = 0;
 	index.magic = SharedIndex::ValidMagic;

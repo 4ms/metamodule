@@ -284,7 +284,9 @@ struct InterCoreVariant {
 		requires(detail::index_of<T, Ts...>() != ~0u)
 	InterCoreVariant &operator=(const T &v) {
 		tag = detail::index_of<T, Ts...>();
-		std::memcpy(storage, &v, sizeof(T));
+		// (An empty alternative has no data: its one byte is never initialized)
+		if constexpr (!std::is_empty_v<T>)
+			std::memcpy(storage, &v, sizeof(T));
 		return *this;
 	}
 

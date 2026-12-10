@@ -206,7 +206,7 @@ add_library(
   src/core_a53/static_buffers.cc
   src/core_a53/no_plugins.cc
   src/core_a53/gettimeofday.cc
-  src/core_a53/fs_syscall_proxy.cc
+  src/fs/syscall/fs_syscall_proxy.cc
   src/fs/syscall/syscalls.cc
   src/fs/syscall/filedesc_manager.cc
   src/fs/syscall/filesystem.cc
