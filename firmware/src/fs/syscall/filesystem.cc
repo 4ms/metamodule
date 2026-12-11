@@ -112,7 +112,8 @@ int open(const char *filename, int flags, int mode) {
 				}
 			} else {
 				// SDCard or USB:
-				if (fs_proxy.open(make_full_path(volume, path), file->fatfil, fatfs_modes)) {
+				auto res = fs_proxy.open(make_full_path(volume, path), file->fatfil, fatfs_modes);
+				if (res == FR_OK) {
 					file->vol = volume;
 					return *fd;
 				}
