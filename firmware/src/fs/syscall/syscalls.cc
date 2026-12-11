@@ -90,7 +90,6 @@ int _unlink(const char *path) {
 	return res;
 }
 
-// Called by newlib's _mkdir_r(), which copies errno into the reent struct it's given
 int _mkdir(const char *path, mode_t /*mode*/) {
 	auto res = MetaModule::Filesystem::mkdir(path);
 	if (res < 0) {
@@ -100,28 +99,99 @@ int _mkdir(const char *path, mode_t /*mode*/) {
 	return res;
 }
 
+int _fsync(int fd) {
+	auto res = MetaModule::Filesystem::fsync(fd);
+	if (res < 0) {
+		pr_dbg("fsync(%d) returned %d\n", fd, res);
+		// Can debug fs errors here
+	}
+	return res;
+}
+}
+
+namespace
+{
+
+// Runs one of the syscalls above and, if it fails, puts the errno it set into r.
+//
+// The syscalls set errno.h's errno, which is the current reent struct's (*__errno()). A plugin passes its own reent
+// struct to the _r() functions below, so this is how errno gets set in the plugin. The current errno is put back
+// as it was, so a call that succeeds doesn't change it.
+template<typename F>
+auto syscall_r(struct _reent *r, F &&syscall) {
+	int saved = errno;
+	errno = 0;
+	auto res = syscall();
+	int err = errno;
+	errno = saved;
+	if (res < 0 && err != 0)
+		r->_errno = err;
+	return res;
+}
+
+} // namespace
+
+// The reentrant syscalls that newlib's libc (the firmware's and each plugin's) calls.
+//
+// These replace newlib's own _r() functions (reent/*r.c), which don't use errno.h's errno: they read a global variable
+// named errno that the syscalls are expected to set. Ours set errno.h's errno instead, so newlib's versions never
+// saw an error and a plugin's errno was never set. Defining them here keeps newlib's out of the link.
+//
+// noinline: _mkdir_r and _fsync_r are only called from mkdir() and fsync() below. They must stay as functions for the
+// plugin API.
+extern "C" {
+__attribute__((noinline)) int _open_r(struct _reent *r, const char *filename, int flags, int mode) {
+	return syscall_r(r, [&] { return _open(filename, flags, mode); });
+}
+
+__attribute__((noinline)) int _close_r(struct _reent *r, int fd) {
+	return syscall_r(r, [&] { return _close(fd); });
+}
+
+__attribute__((noinline)) _off_t _lseek_r(struct _reent *r, int fd, _off_t offset, int whence) {
+	return syscall_r(r, [&] { return (_off_t)_lseek(fd, offset, whence); });
+}
+
+__attribute__((noinline)) _ssize_t _read_r(struct _reent *r, int fd, void *ptr, size_t len) {
+	return syscall_r(r, [&] { return (_ssize_t)_read(fd, (char *)ptr, len); });
+}
+
+__attribute__((noinline)) _ssize_t _write_r(struct _reent *r, int fd, const void *ptr, size_t len) {
+	return syscall_r(r, [&] { return (_ssize_t)_write(fd, (const char *)ptr, len); });
+}
+
+__attribute__((noinline)) int _fstat_r(struct _reent *r, int fd, struct stat *st) {
+	return syscall_r(r, [&] { return _fstat(fd, st); });
+}
+
+__attribute__((noinline)) int _isatty_r(struct _reent *r, int fd) {
+	return syscall_r(r, [&] { return _isatty(fd); });
+}
+
+__attribute__((noinline)) int _stat_r(struct _reent *r, const char *filename, struct stat *st) {
+	return syscall_r(r, [&] { return _stat(filename, st); });
+}
+
+__attribute__((noinline)) int _unlink_r(struct _reent *r, const char *path) {
+	return syscall_r(r, [&] { return _unlink(path); });
+}
+
+__attribute__((noinline)) int _mkdir_r(struct _reent *r, const char *path, int mode) {
+	return syscall_r(r, [&] { return _mkdir(path, mode); });
+}
+
+// newlib has no fsync() or _fsync_r()
+__attribute__((noinline)) int _fsync_r(struct _reent *r, int fd) {
+	return syscall_r(r, [&] { return _fsync(fd); });
+}
+
 // newlib declares mkdir() in sys/stat.h but leaves it to the host.
-// Plugins built with SDK v2.5 call _mkdir_r() directly so errno is set in the plugin;
-// older plugins call this. Calling _mkdir_r here also links it in for the plugin API.
+// Plugins built with SDK v2.5 call _mkdir_r() directly so errno is set in the plugin; older plugins call this.
 int mkdir(const char *path, mode_t mode) {
 	return _mkdir_r(_REENT, path, mode);
 }
 
-// newlib declares fsync() in unistd.h but leaves it to the host, and has no _fsync_r().
-// This one works like newlib's other _r() functions: it copies errno into the reent struct
-// it's given. Plugins call it with their own reent struct, so errno is set in the plugin.
-// noinline: fsync() calls it, which keeps it linked in for the plugin API.
-__attribute__((noinline)) int _fsync_r(struct _reent *r, int fd) {
-	errno = 0;
-	auto res = MetaModule::Filesystem::fsync(fd);
-	if (res < 0) {
-		pr_dbg("fsync(%d) returned %d\n", fd, res);
-		if (errno != 0)
-			r->_errno = errno;
-	}
-	return res;
-}
-
+// newlib declares fsync() in unistd.h but leaves it to the host
 int fsync(int fd) {
 	return _fsync_r(_REENT, fd);
 }
