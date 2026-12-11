@@ -1,5 +1,6 @@
 #include "console/pr_dbg.hh"
 #include "filesystem.hh"
+#include <cerrno>
 #include <cstdio>
 #include <reent.h>
 #include <sys/stat.h>
@@ -106,13 +107,22 @@ int mkdir(const char *path, mode_t mode) {
 	return _mkdir_r(_REENT, path, mode);
 }
 
-// Not a newlib syscall: newlib declares fsync() in unistd.h but leaves it to the host
-int fsync(int fd) {
+// newlib declares fsync() in unistd.h but leaves it to the host, and has no _fsync_r().
+// This one works like newlib's other _r() functions: it copies errno into the reent struct
+// it's given. Plugins call it with their own reent struct, so errno is set in the plugin.
+// noinline: fsync() calls it, which keeps it linked in for the plugin API.
+__attribute__((noinline)) int _fsync_r(struct _reent *r, int fd) {
+	errno = 0;
 	auto res = MetaModule::Filesystem::fsync(fd);
 	if (res < 0) {
 		pr_dbg("fsync(%d) returned %d\n", fd, res);
-		// Can debug fs errors here
+		if (errno != 0)
+			r->_errno = errno;
 	}
 	return res;
+}
+
+int fsync(int fd) {
+	return _fsync_r(_REENT, fd);
 }
 }
