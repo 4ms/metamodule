@@ -1,6 +1,7 @@
 #include "console/pr_dbg.hh"
 #include "filesystem.hh"
 #include <cstdio>
+#include <reent.h>
 #include <sys/stat.h>
 
 // These are used by newlib to provide libc filesystem and io functions
@@ -87,13 +88,20 @@ int _unlink(const char *path) {
 	return res;
 }
 
-// Not a newlib syscall: newlib declares mkdir() in sys/stat.h but leaves it to the host
-int mkdir(const char *path, mode_t /*mode*/) {
+// Called by newlib's _mkdir_r(), which copies errno into the reent struct it's given
+int _mkdir(const char *path, mode_t /*mode*/) {
 	auto res = MetaModule::Filesystem::mkdir(path);
 	if (res < 0) {
 		pr_dbg("mkdir(%s) returned %d\n", path, res);
 		// Can debug fs errors here
 	}
 	return res;
+}
+
+// newlib declares mkdir() in sys/stat.h but leaves it to the host.
+// Plugins built with SDK v2.5 call _mkdir_r() directly so errno is set in the plugin;
+// older plugins call this. Calling _mkdir_r here also links it in for the plugin API.
+int mkdir(const char *path, mode_t mode) {
+	return _mkdir_r(_REENT, path, mode);
 }
 }
