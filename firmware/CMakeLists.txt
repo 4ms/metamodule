@@ -32,21 +32,43 @@ add_subdirectory(src ${A7_BIN_PATH})
 
 set(SYMBOLS_FILE ${CMAKE_CURRENT_BINARY_DIR}/a7_symbols.yaml)
 set(API_SYMBOL_NAMES_FILE ${CMAKE_CURRENT_LIST_DIR}/metamodule-plugin-sdk/api-symbols.txt)
-get_target_property(VcvPluginBinDir vcv_plugin_export BINARY_DIR)
-get_target_property(CoreProcPluginBinDir coreproc_plugin_export BINARY_DIR)
-get_target_property(HardwareSupportBinDir hardware_support BINARY_DIR)
-set(SYMBOLS_BINFILE_DIRS
-  --objdir ${VcvPluginBinDir} 
-  --objdir ${CoreProcPluginBinDir} 
-  --objdir ${HardwareSupportBinDir} 
-  --objdir ${CMAKE_BINARY_DIR}/mp1corea7/medium/CMakeFiles/main.elf.dir/fs/dirent/
+# Appends to out_var every library target defined in dir or its subdirectories
+function(collect_library_targets dir out_var)
+  get_property(targets DIRECTORY ${dir} PROPERTY BUILDSYSTEM_TARGETS)
+  set(libs ${${out_var}})
+  foreach(target ${targets})
+    get_target_property(type ${target} TYPE)
+    if(type MATCHES "^(STATIC|SHARED|MODULE|OBJECT)_LIBRARY$")
+      list(APPEND libs ${target})
+    endif()
+  endforeach()
+  get_property(subdirs DIRECTORY ${dir} PROPERTY SUBDIRECTORIES)
+  foreach(subdir ${subdirs})
+    collect_library_targets(${subdir} libs)
+  endforeach()
+  set(${out_var} ${libs} PARENT_SCOPE)
+endfunction()
 
-)
+# The export libraries and the libraries built in their directories (jansson,
+# nanovg, ...)
+set(SYMBOLS_LIBS)
+foreach(export_lib vcv_plugin_export coreproc_plugin_export hardware_support)
+  get_target_property(export_lib_dir ${export_lib} SOURCE_DIR)
+  collect_library_targets(${export_lib_dir} SYMBOLS_LIBS)
+endforeach()
+
+# Their object files, and those of main.elf's fs/dirent/. These are the files
+# the current build compiles, so objects left in the build dir by another branch
+# aren't scanned.
+set(SYMBOLS_OBJFILES $<FILTER:$<TARGET_OBJECTS:main.elf>,INCLUDE,/fs/dirent/>)
+foreach(lib ${SYMBOLS_LIBS})
+  list(APPEND SYMBOLS_OBJFILES $<TARGET_OBJECTS:${lib}>)
+endforeach()
 
 add_custom_target(
   new-api-sym-list
   COMMAND flashing/dump_syms.py
-          ${SYMBOLS_BINFILE_DIRS}
+          --objfile ${SYMBOLS_OBJFILES}
           --keep-list ${CMAKE_CURRENT_LIST_DIR}/flashing/api-keep-list.txt
           --elf $<TARGET_FILE:main.elf>
           --text-out ${API_SYMBOL_NAMES_FILE}
@@ -54,7 +76,7 @@ add_custom_target(
   DEPENDS main.elf
   COMMENT "Creating new API symbol list file in the SDK directory ${API_SYMBOL_NAMES_FILE}"
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-  VERBATIM USES_TERMINAL
+  VERBATIM USES_TERMINAL COMMAND_EXPAND_LISTS
 )
 
 add_custom_command(
