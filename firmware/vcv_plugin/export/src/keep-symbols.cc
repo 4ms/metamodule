@@ -36,6 +36,7 @@
 #include <memory>
 #include <random>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <unordered_map>
 
 #include "midi/midi_in.hh"
@@ -167,6 +168,7 @@ void keep_dirent() {
 	seekdir(d, 0);
 	telldir(d);
 	mkdir("ram:/", 0);
+	fsync(-1);
 }
 
 void __attribute__((optimize("-O0"))) keep_coreproc() {

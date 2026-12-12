@@ -69,6 +69,40 @@ bool stat_volume_root(Volume volume, FILINFO &filinfo) {
 	return true;
 }
 
+// errno for a failed f_open() on the SD Card or USB drive
+int open_errno(FRESULT res) {
+	switch (res) {
+		case FR_NO_FILE:
+		case FR_NO_PATH:
+			return ENOENT;
+		case FR_INVALID_NAME:
+		case FR_INVALID_PARAMETER:
+			return EINVAL;
+		case FR_DENIED: // opening a read-only file for writing, or the directory is full
+			return EACCES;
+		case FR_EXIST:
+			return EEXIST;
+		case FR_WRITE_PROTECTED:
+			return EROFS;
+		case FR_LOCKED:
+			return EBUSY;
+		case FR_TOO_MANY_OPEN_FILES:
+			return EMFILE;
+		case FR_NOT_READY:
+		case FR_INVALID_DRIVE:
+		case FR_NOT_ENABLED:
+		case FR_NO_FILESYSTEM:
+		case FR_INVALID_OBJECT:
+			return ENODEV;
+		case FR_TIMEOUT:
+			return ETIMEDOUT;
+		case FR_NOT_ENOUGH_CORE:
+			return ENOMEM;
+		default: // FR_DISK_ERR, FR_INT_ERR, FR_MKFS_ABORTED
+			return EIO;
+	}
+}
+
 } // namespace
 
 void init(FatFileIO &ramdisk) {
@@ -83,6 +117,7 @@ int open(const char *filename, int flags, int mode) {
 		if (!file) {
 			pr_err("Internal error when opening file '%.*s': no file for descriptor %d\n", 63, filename, *fd);
 			FileDescManager::dealloc_file(*fd);
+			errno = EIO;
 			return -1;
 		}
 
@@ -110,18 +145,27 @@ int open(const char *filename, int flags, int mode) {
 					file->vol = volume;
 					return *fd;
 				}
+				errno = ENOENT;
 			} else {
 				// SDCard or USB:
-				if (fs_proxy.open(make_full_path(volume, path), file->fatfil, fatfs_modes)) {
+				auto res = fs_proxy.open(make_full_path(volume, path), file->fatfil, fatfs_modes);
+				if (res == FR_OK) {
 					file->vol = volume;
 					return *fd;
 				}
+				errno = open_errno(res);
 			}
 		}
 
 		else if (volume == Volume::NorFlash)
 		{
 			pr_err("Filesystem access to internal NorFlash drive not permitted\n");
+			errno = EACCES;
+		}
+
+		else
+		{
+			errno = ENOENT;
 		}
 
 		pr_err("Opening file '%s' on vol %d with flags %d mode %d failed\n", filename, (int)volume, flags, mode);
@@ -130,6 +174,7 @@ int open(const char *filename, int flags, int mode) {
 
 	} else {
 		pr_err("cannot open any more files\n");
+		errno = EMFILE;
 		return -1;
 	}
 }
@@ -146,6 +191,7 @@ int lseek(int fd, int offset, int whence) {
 			return fs_proxy.seek(file->fatfil, offset, whence);
 		}
 	}
+	errno = EBADF;
 	return -1;
 }
 
@@ -154,18 +200,31 @@ int read(int fd, char *ptr, int len) {
 
 		auto buff = std::span{ptr, (size_t)len};
 
+		std::optional<size_t> bytes_read;
+
 		if (file->vol == Volume::RamDisk && mRamdisk) {
-			const auto bytes_read = mRamdisk->read(file->fatfil, buff);
-			return bytes_read.value_or(-1);
+			bytes_read = mRamdisk->read(file->fatfil, buff);
 		}
 
 		else if (file->vol == Volume::SDCard || file->vol == Volume::USB)
 		{
-			auto bytes_read = fs_proxy.read(file->fatfil, buff);
-			return bytes_read.value_or(-1);
+			bytes_read = fs_proxy.read(file->fatfil, buff);
 		}
+
+		else
+		{
+			errno = EBADF;
+			return -1;
+		}
+
+		if (!bytes_read) {
+			errno = EIO;
+			return -1;
+		}
+		return *bytes_read;
 	}
 
+	errno = EBADF;
 	return -1;
 }
 
@@ -185,6 +244,7 @@ int close(int fd) {
 
 		return 0;
 	}
+	errno = EBADF;
 	return -1;
 }
 
@@ -203,6 +263,7 @@ int fstat(int fd, struct stat *st) {
 		return 0;
 
 	} else {
+		errno = EBADF;
 		return -1;
 	}
 }
@@ -472,16 +533,60 @@ int write(int fd, const char *ptr, int len) {
 		if (file->vol == Volume::RamDisk && mRamdisk) {
 			// const auto bytes_read = mRamdisk->write_file(file->fatfil, buff);
 			// return bytes_read.value_or(-1);
+			errno = EROFS;
 			return -1;
 		}
 
 		else if (file->vol == Volume::SDCard || file->vol == Volume::USB)
 		{
 			auto bytes_written = fs_proxy.write(file->fatfil, buff);
-			return bytes_written.value_or(-1);
+			if (!bytes_written) {
+				errno = EIO;
+				return -1;
+			}
+			return *bytes_written;
 		}
 	}
 
+	errno = EBADF;
+	return -1;
+}
+
+int fsync(int fd) {
+	if (fd == STDIN_FILENO || fd == STDOUT_FILENO || fd == STDERR_FILENO) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	auto file = FileDescManager::filedesc(fd);
+	if (!file) {
+		errno = EBADF;
+		return -1;
+	}
+
+	// Only files on the SD Card and USB drive are written through the M4.
+	// Modules can't write to the RAM disk, so there is nothing to sync there.
+	if (file->vol != Volume::SDCard && file->vol != Volume::USB)
+		return 0;
+
+	auto res = fs_proxy.sync(file->fatfil);
+
+	switch (res) {
+		case FR_OK:
+			return 0;
+		case FR_INVALID_OBJECT:
+			// The file is open, so the drive was removed (or removed and put back)
+			errno = ENODEV;
+			break;
+		case FR_TIMEOUT:
+			errno = ETIMEDOUT;
+			break;
+		default: // FR_DISK_ERR, FR_INT_ERR
+			errno = EIO;
+			break;
+	}
+
+	pr_err("fsync(%d) failed: %d\n", fd, (int)res);
 	return -1;
 }
 

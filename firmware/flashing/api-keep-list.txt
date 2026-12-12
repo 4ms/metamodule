@@ -68,6 +68,7 @@ _read_r
 _lseek_r
 _mkdir_r
 mkdir
+_fsync_r
 _sbrk_r
 gettimeofday
 _gettimeofday

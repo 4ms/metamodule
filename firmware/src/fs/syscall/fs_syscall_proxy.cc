@@ -30,9 +30,9 @@ FsSyscallProxy::FsSyscallProxy()
 
 FsSyscallProxy::~FsSyscallProxy() = default;
 
-bool FsSyscallProxy::open(std::string_view path, FIL *fil, uint8_t mode) {
+FRESULT FsSyscallProxy::open(std::string_view path, FIL *fil, uint8_t mode) {
 	if (!path_fits<IntercoreModuleFS::Open>(path))
-		return false;
+		return FR_INVALID_NAME;
 
 	auto msg = IntercoreModuleFS::Open{
 		.fil = *fil, //copy to non-cacheable Message
@@ -45,11 +45,11 @@ bool FsSyscallProxy::open(std::string_view path, FIL *fil, uint8_t mode) {
 	if (auto response = impl->get_response_or_timeout<IntercoreModuleFS::Open>(msg, 3000)) {
 		fs_trace("A7: Open response = %d\n", response->res);
 		*fil = response->fil; //copy back
-		return response->res == FR_OK;
+		return response->res;
 	}
 
 	pr_err("Failed to send Open request\n");
-	return false;
+	return FR_TIMEOUT;
 }
 
 uint64_t FsSyscallProxy::seek(FIL *fil, int offset, int whence) {
@@ -262,7 +262,7 @@ std::optional<size_t> FsSyscallProxy::write(FIL *fil, std::span<const char> buff
 	return buffer.size();
 }
 
-bool FsSyscallProxy::sync(FIL *fil) {
+FRESULT FsSyscallProxy::sync(FIL *fil) {
 	auto msg = IntercoreModuleFS::Sync{
 		.fil = *fil,
 	};
@@ -271,11 +271,11 @@ bool FsSyscallProxy::sync(FIL *fil) {
 
 	if (auto response = impl->get_response_or_timeout<IntercoreModuleFS::Sync>(msg, 8000)) {
 		*fil = response->fil;
-		return (response->res == FR_OK);
+		return response->res;
 	}
 
 	pr_err("Failed to send sync request\n");
-	return false;
+	return FR_TIMEOUT;
 }
 
 FRESULT FsSyscallProxy::mkdir(std::string_view path) {
