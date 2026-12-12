@@ -2,6 +2,7 @@
 #include "core_intercom/intercore_modulefs_message.hh"
 #include "drivers/inter_core_comm.hh"
 #include "fs/fatfs/fat_file_io.hh"
+#include "fs/fatfs/sdcard_ops.hh"
 #include "util/overloaded.hh"
 #include <optional>
 
@@ -11,26 +12,86 @@ namespace MetaModule
 struct ModuleFSMessageHandler {
 
 	ModuleFSMessageHandler(IntercoreModuleFS::Message *shared_message_core0,
-						   IntercoreModuleFS::Message *shared_message_core1)
-		: intercore_comm_core0{*shared_message_core0}
-		, intercore_comm_core1{*shared_message_core1} {
+						   IntercoreModuleFS::Message *shared_message_core1,
+						   SDCardOps<SDCardConf> &sdcard)
+		: core0{*shared_message_core0}
+		, core1{*shared_message_core1}
+		, sdcard{sdcard} {
 	}
 
-	mdrivlib::InterCoreComm<mdrivlib::ICCRoleType::Responder, IntercoreModuleFS::Message, 2> intercore_comm_core0;
-	mdrivlib::InterCoreComm<mdrivlib::ICCRoleType::Responder, IntercoreModuleFS::Message, 3> intercore_comm_core1;
+	// A Write response is held back until the SD Card has read the request's buffer. No other
+	// request is handled meanwhile, so a failed transfer is reported to the write it belongs to.
+	template<uint32_t Chan>
+	struct CoreChannel {
+		mdrivlib::InterCoreComm<mdrivlib::ICCRoleType::Responder, IntercoreModuleFS::Message, Chan> comm;
+		std::optional<IntercoreModuleFS::Message> pending;
+	};
+
+	CoreChannel<2> core0;
+	CoreChannel<3> core1;
+	SDCardOps<SDCardConf> &sdcard;
+
+	// Restored if the write's data did not reach the card
+	FIL fil_before_write{};
 
 	void process() {
-		auto process_core = [this](auto &comm) {
-			auto message = comm.get_new_message();
+		if (!send_pending(core0) || !send_pending(core1))
+			return;
 
-			if (auto response = handle_fatfs_message(message)) {
-				while (!comm.send_message(*response))
-					;
+		// Leave the next request in the queue until the card has programmed the last write
+		if (sdcard.busy())
+			return;
+
+		process_core(core0);
+		if (!core0.pending)
+			process_core(core1);
+	}
+
+	// Returns false while the held-back response still waits for the SD Card
+	bool send_pending(auto &core) {
+		if (core.pending) {
+			if (sdcard.buffer_in_use())
+				return false;
+			send(core, finish(*core.pending));
+			core.pending.reset();
+		}
+		return true;
+	}
+
+	void process_core(auto &core) {
+		auto message = core.comm.get_new_message();
+
+		if (auto response = handle_fatfs_message(message)) {
+			if (sdcard.buffer_in_use())
+				core.pending = std::move(response);
+			else
+				send(core, finish(*response));
+		}
+	}
+
+	IntercoreModuleFS::Message &finish(IntercoreModuleFS::Message &response) {
+		if (auto write = std::get_if<IntercoreModuleFS::Write>(&response)) {
+			if (sdcard.take_transfer_error()) {
+				write->res = FR_DISK_ERR;
+				write->bytes_written = 0;
+
+				// f_write() didn't see the error. Truncate the clusters it appended, if any, and
+				// restore the file pointer.
+				FIL fil_after = write->fil;
+				const auto size_before = fil_before_write.obj.objsize;
+				if (fil_after.obj.objsize > size_before && f_lseek(&fil_after, size_before) == FR_OK &&
+					f_truncate(&fil_after) == FR_OK && f_lseek(&fil_after, fil_before_write.fptr) == FR_OK)
+					write->fil = fil_after;
+				else
+					write->fil = fil_before_write;
 			}
-		};
+		}
+		return response;
+	}
 
-		process_core(intercore_comm_core0);
-		process_core(intercore_comm_core1);
+	void send(auto &core, IntercoreModuleFS::Message const &response) {
+		while (!core.comm.send_message(response))
+			;
 	}
 
 	std::optional<IntercoreModuleFS::Message> handle_fatfs_message(IntercoreModuleFS::Message &message) {
@@ -134,8 +195,11 @@ struct ModuleFSMessageHandler {
 					return true;
 				},
 
-				[](IntercoreModuleFS::Write &msg) {
+				[this](IntercoreModuleFS::Write &msg) {
 					UINT bytes_written = 0;
+					fil_before_write = msg.fil;
+					// The A7 doesn't reuse the buffer until it gets the response
+					SDCardOps<SDCardConf>::AsyncWriteScope async{sdcard};
 					msg.res = f_write(&msg.fil, msg.buffer.data(), msg.buffer.size(), &bytes_written);
 					msg.bytes_written = bytes_written;
 					pr_trace("M4: f_write(%p, %p, %zu, -> %u) -> %d\n",
