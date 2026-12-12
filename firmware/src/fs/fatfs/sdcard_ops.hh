@@ -41,6 +41,10 @@ public:
 		return sd.buffer_in_use();
 	}
 
+	bool busy() {
+		return sd.poll() != mdrivlib::SDCard<ConfT>::AsyncState::Idle;
+	}
+
 	// The data of the last async write did not reach the card
 	bool take_transfer_error() {
 		return sd.take_transfer_error();

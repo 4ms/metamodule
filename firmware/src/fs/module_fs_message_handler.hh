@@ -38,6 +38,10 @@ struct ModuleFSMessageHandler {
 		if (!send_pending(core0) || !send_pending(core1))
 			return;
 
+		// Leave the next request in the queue until the card has programmed the last write
+		if (sdcard.busy())
+			return;
+
 		process_core(core0);
 		if (!core0.pending)
 			process_core(core1);
