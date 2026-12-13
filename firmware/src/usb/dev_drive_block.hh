@@ -1,7 +1,10 @@
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <span>
+#include <string_view>
 
 namespace MetaModule
 {
@@ -11,10 +14,11 @@ namespace MetaModule
 // on the M4 side.
 enum class DevDriveCommand : uint32_t {
 	None = 0,
-	Install, // scan the drive, install what is on it, then give it back
-	Eject,	 // remove the medium, as if the host had ejected it
-	Mount,	 // put the medium back
-	Status,	 // report to the console
+	Install,   // scan the drive, install what is on it, then give it back
+	Eject,	   // remove the medium, as if the host had ejected it
+	Mount,	   // put the medium back
+	Status,	   // report to the console
+	LoadPatch, // open the patch file at the path in arg and play it
 };
 
 // Handoff of the developer-mode USB drive between the cores.
@@ -43,6 +47,7 @@ struct DevDriveBlock {
 	// last, so a reader that sees a new count also sees the command.
 	std::atomic<uint32_t> command{0};
 	std::atomic<uint32_t> command_count{0};
+	char arg[128]{}; // null-terminated, stored before command_count like command
 
 	// A7 -> M4: the command_count of the last command that has finished, including
 	// printing its output. The console waits for this before showing the next prompt.
@@ -61,6 +66,7 @@ struct DevDriveBlock {
 		host_wrote.store(0, std::memory_order_relaxed);
 		command.store(0, std::memory_order_relaxed);
 		command_count.store(0, std::memory_order_relaxed);
+		arg[0] = '\0';
 		command_done_count.store(0, std::memory_order_relaxed);
 		reenumerate_count.store(0, std::memory_order_release);
 	}
@@ -78,11 +84,19 @@ struct DevDriveBlock {
 	// Single writer (the M4 main loop: the USB or the UART console parser, never
 	// both at once). Returns the command's count, which
 	// command_done_count will be set to when it finishes.
-	uint32_t send_command(DevDriveCommand cmd) {
+	uint32_t send_command(DevDriveCommand cmd, std::string_view argument = {}) {
+		auto len = std::min(argument.size(), sizeof(arg) - 1);
+		std::memcpy(arg, argument.data(), len);
+		arg[len] = '\0';
 		command.store(static_cast<uint32_t>(cmd), std::memory_order_relaxed);
 		auto count = command_count.load(std::memory_order_relaxed) + 1;
 		command_count.store(count, std::memory_order_release);
 		return count;
+	}
+
+	// The argument of the command, valid after seeing a new command_count
+	std::string_view argument() const {
+		return {arg, strnlen(arg, sizeof(arg))};
 	}
 
 	// Single writer (the A7 aux core)

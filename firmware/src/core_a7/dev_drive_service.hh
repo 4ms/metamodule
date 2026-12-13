@@ -16,13 +16,15 @@
 namespace MetaModule
 {
 
-// Aux core monitor for ejecct events on the developer drive.
+// Aux core monitor for eject events on the developer drive.
 // Checks for .mmplugin files and installs them, then plays a .yml patch file
-// if there is one.
+// if there is one. Also runs the commands typed on the console.
 class DevDriveService {
 public:
 	// Parses the patch file contents and starts playing it (the name is its filename)
 	using PlayPatchFunc = std::function<Result(std::span<char> file_data, std::string_view name)>;
+	// Opens the patch file at a path such as sdc:/MyPatch.yml and plays it
+	using LoadPatchFunc = std::function<Result(std::string_view path)>;
 
 	DevDriveService(DevDrive &drive,
 					PluginManager &plugin_manager,
@@ -30,14 +32,16 @@ public:
 					NotificationQueue &notify_queue,
 					DevDriveBlock &dev_drive_msgs,
 					std::function<void()> release_gui_plugin_objects,
-					PlayPatchFunc play_patch)
+					PlayPatchFunc play_patch,
+					LoadPatchFunc load_patch)
 		: drive_{drive}
 		, plugin_manager_{plugin_manager}
 		, play_loader_{play_loader}
 		, notify_queue_{notify_queue}
 		, dev_block{dev_drive_msgs}
 		, release_gui_plugin_objects_{std::move(release_gui_plugin_objects)}
-		, play_patch_{std::move(play_patch)} {
+		, play_patch_{std::move(play_patch)}
+		, load_patch_{std::move(load_patch)} {
 	}
 
 	uint32_t retries = 10;
@@ -95,10 +99,7 @@ private:
 
 		auto cmd = (DevDriveCommand)dev_block.command.load(std::memory_order_relaxed);
 
-		if (drive_.is_enabled())
-			handle_command(dev_block, cmd);
-		else
-			printf("Developer drive: disabled\n");
+		handle_command(dev_block, cmd);
 
 		// An install finishes over several passes: report it when the queue is done
 		if (installing_)
@@ -108,6 +109,11 @@ private:
 	}
 
 	void handle_command(DevDriveBlock &block, DevDriveCommand cmd) {
+		if (needs_drive(cmd) && !drive_.is_enabled()) {
+			printf("Developer drive: disabled\n");
+			return;
+		}
+
 		switch (cmd) {
 			case DevDriveCommand::Install:
 				host_ejected_ = false;
@@ -130,9 +136,27 @@ private:
 				report_status(block);
 				break;
 
+			case DevDriveCommand::LoadPatch:
+				// A copy: the M4 may overwrite the argument while the patch loads
+				load_patch(std::string{block.argument()});
+				break;
+
 			case DevDriveCommand::None:
 				break;
 		}
+	}
+
+	static bool needs_drive(DevDriveCommand cmd) {
+		using enum DevDriveCommand;
+		return cmd == Install || cmd == Eject || cmd == Mount;
+	}
+
+	// Returns once the patch is opened: it starts playing a moment later.
+	void load_patch(std::string const &path) {
+		if (auto result = load_patch_(path); result.success)
+			printf("Loading %s\n", path.c_str());
+		else
+			printf("Could not load %s: %s\n", path.c_str(), result.error_string.c_str());
 	}
 
 	void report_status(DevDriveBlock &block) {
@@ -356,6 +380,7 @@ private:
 	DevDriveBlock &dev_block;
 	std::function<void()> release_gui_plugin_objects_;
 	PlayPatchFunc play_patch_;
+	LoadPatchFunc load_patch_;
 	uint32_t last_eject_count_ = 0;
 	uint32_t last_command_count_ = 0;
 	std::optional<uint32_t> finish_after_install_{};

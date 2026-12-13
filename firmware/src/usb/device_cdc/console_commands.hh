@@ -147,6 +147,15 @@ private:
 
 	// Runs the command. If it was sent to the A7, returns the count to wait for.
 	std::optional<uint32_t> dispatch(std::string_view cmd) {
+		// The first word is the command, the rest is its argument
+		std::string_view arg;
+		if (auto space = cmd.find(' '); space != std::string_view::npos) {
+			arg = cmd.substr(space + 1);
+			cmd = cmd.substr(0, space);
+			while (arg.starts_with(' '))
+				arg.remove_prefix(1);
+		}
+
 		// Case-insensitive compare against a literal
 		auto is = [cmd](std::string_view name) {
 			if (cmd.size() != name.size())
@@ -171,6 +180,12 @@ private:
 		else if (is("STATUS"))
 			return send(DevDriveCommand::Status);
 
+		else if (is("LOAD")) {
+			if (arg.size())
+				return message_block.send_command(DevDriveCommand::LoadPatch, arg);
+			printf("Usage: load <volume:/path>, e.g. load sdc:/MyPatch.yml\n");
+		}
+
 		else if (is("COL"))
 			reader_.set_color(true);
 
@@ -192,6 +207,8 @@ private:
 
 	static void print_help() {
 		printf("Commands:\n"
+			   "  load     open a patch file and play it,\n"
+			   "           e.g. load sdc:/MyPatch.yml\n"
 			   "  install  install any .mmplugin files on the developer drive,\n"
 			   "           play a .yml patch file if there is one, then give\n"
 			   "           the drive back to the host computer\n"
@@ -210,12 +227,12 @@ private:
 	}
 
 	ConsoleBufferReader &reader_;
-	StaticString<31> line_{};
+	StaticString<127> line_{};
 	bool last_was_cr_ = false;
 
 	enum class State { Idle, IssuingCommand, WaitCommandComplete };
 	std::atomic<State> state_ = State::Idle;
-	StaticString<31> cmd_{};
+	StaticString<127> cmd_{};
 
 	uint32_t sent_count_{};
 	uint32_t sent_time_{};

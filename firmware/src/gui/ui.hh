@@ -173,6 +173,10 @@ public:
 		return page_manager.play_patch_file(file_data, filename);
 	}
 
+	Result load_patch_file(std::string_view path) {
+		return page_manager.load_patch_file(path);
+	}
+
 	void notify_error(std::string const &message) {
 		notify_queue.put({message, Notification::Priority::Error, 2000});
 	}
