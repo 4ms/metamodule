@@ -75,7 +75,8 @@ struct DevDriveBlock {
 		reenumerate_count.store(reenumerate_count.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 	}
 
-	// Single writer (the M4's console parser). Returns the command's count, which
+	// Single writer (the M4 main loop: the USB or the UART console parser, never
+	// both at once). Returns the command's count, which
 	// command_done_count will be set to when it finishes.
 	uint32_t send_command(DevDriveCommand cmd) {
 		command.store(static_cast<uint32_t>(cmd), std::memory_order_relaxed);
@@ -89,9 +90,10 @@ struct DevDriveBlock {
 		command_done_count.store(count, std::memory_order_release);
 	}
 
-	// Single reader (m4 core)
+	// Single reader (m4 core). A later command being done counts too: the other
+	// console may have sent one meanwhile.
 	bool is_command_done(uint32_t count) const {
-		return command_done_count.load(std::memory_order_acquire) == count;
+		return static_cast<int32_t>(command_done_count.load(std::memory_order_acquire) - count) >= 0;
 	}
 
 	void publish(uint32_t drive_base, uint32_t drive_size) {

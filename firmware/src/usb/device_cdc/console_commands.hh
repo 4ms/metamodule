@@ -12,14 +12,14 @@
 namespace MetaModule
 {
 
-// Line-based commands typed (or scripted) into the USB console.
+// Line-based commands typed (or scripted) into the USB or UART console.
 //
 // The console output from each core goes through a separate buffer, and the
 // buffers are interleaved in no particular order. Keystrokes are echoed and the
 // prompt is printed by the M4, but some commands are carried out (and their
 // output printed) by the A7. To keep the output in order, a command runs in
 // these steps:
-//   put() (USB ISR): echo chars and keep track of the command
+//   put() (USB ISR, or main loop for the UART): echo chars and keep track of the command
 //   process() (main loop):
 //     - run the command, or send it to the A7 and wait for it to finish
 //     - print the prompt
@@ -31,7 +31,7 @@ public:
 	}
 
 	// Feed received console bytes, echoing them back. Queues a command if found.
-	// Called from the USB ISR.
+	// Called from the USB ISR, or from the main loop for the UART.
 	void put(uint8_t c) {
 		// Swallow the LF of a CRLF, so it doesn't count as a second (empty) line
 		const bool after_cr = last_was_cr_;
