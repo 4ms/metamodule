@@ -39,6 +39,25 @@ public:
 		return use_color;
 	}
 
+	using Positions = std::array<uint32_t, NumBuffers>;
+
+	// How far each buffer has been written. Pass to has_sent() to tell when
+	// everything written so far has been sent.
+	Positions write_positions() const {
+		Positions pos;
+		for (auto i = 0u; i < NumBuffers; i++)
+			pos[i] = buffers[i]->write_pos;
+		return pos;
+	}
+
+	bool has_sent(Positions const &pos) const {
+		for (auto i = 0u; i < NumBuffers; i++) {
+			if (static_cast<int32_t>(read_pos[i] - pos[i]) < 0)
+				return false;
+		}
+		return true;
+	}
+
 	// Copy the next pending chunk from one of the buffers into `out`
 	// Returns the number of bytes written.
 	size_t next_chunk(std::span<uint8_t> out) {

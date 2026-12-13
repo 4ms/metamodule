@@ -1,4 +1,5 @@
 #pragma once
+#include "console/concurrent_buffer.hh"
 #include "core_intercom/shared_memory.hh"
 #include "dynload/plugin_manager.hh"
 #include "fs/dev_drive.hh"
@@ -105,7 +106,15 @@ private:
 		if (installing_)
 			finish_after_install_ = cmd_count;
 		else
-			dev_block.finish_command(cmd_count);
+			finish_command(cmd_count);
+	}
+
+	// The command's output must be in the console buffer before the M4 sees it
+	// finished, so it can send it before the prompt
+	void finish_command(uint32_t count) {
+		fflush(stdout);
+		ConcurrentBuffer::barrier(); // the M4 needs a full-system barrier to see it
+		dev_block.finish_command(count);
 	}
 
 	void handle_command(DevDriveBlock &block, DevDriveCommand cmd) {
@@ -242,7 +251,7 @@ private:
 			put_medium_back(dev_block);
 
 			if (finish_after_install_) {
-				dev_block.finish_command(*finish_after_install_);
+				finish_command(*finish_after_install_);
 				finish_after_install_.reset();
 			}
 			return;

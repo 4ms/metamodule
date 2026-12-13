@@ -101,11 +101,20 @@ public:
 
 			case State::WaitCommandComplete: {
 				if (message_block.is_command_done(sent_count_)) {
-					finish();
+					// The command's output from the A7 may still be waiting in its
+					// console buffer: send it before the prompt
+					output_pos_ = reader_.write_positions();
+					sent_time_ = now_ms;
+					state_ = State::WaitOutput;
 				} else if (now_ms - sent_time_ > CommandTimeout) {
 					echo("Command Timed out\n");
 					finish();
 				}
+			} break;
+
+			case State::WaitOutput: {
+				if (reader_.has_sent(output_pos_) || now_ms - sent_time_ > OutputTimeout)
+					finish();
 			} break;
 		}
 	}
@@ -230,13 +239,16 @@ private:
 	StaticString<127> line_{};
 	bool last_was_cr_ = false;
 
-	enum class State { Idle, IssuingCommand, WaitCommandComplete };
+	enum class State { Idle, IssuingCommand, WaitCommandComplete, WaitOutput };
 	std::atomic<State> state_ = State::Idle;
 	StaticString<127> cmd_{};
 
 	uint32_t sent_count_{};
 	uint32_t sent_time_{};
 	static constexpr uint32_t CommandTimeout = 10000;
+
+	ConsoleBufferReader::Positions output_pos_{};
+	static constexpr uint32_t OutputTimeout = 500;
 
 	DevDriveBlock &message_block;
 
