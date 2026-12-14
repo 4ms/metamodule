@@ -55,6 +55,26 @@
 /* Private macro -------------------------------------------------------------*/
 /* Private variables ---------------------------------------------------------*/
 /* Private function prototypes -----------------------------------------------*/
+
+#if defined(CORE_CM4)
+/* MetaModule: the OTG core's DMA is a bus master outside the Cortex-M4, so it
+ * sees the MCU SRAMs and RETRAM at their system addresses (0x30000000,
+ * 0x38000000), not at the M4's own aliases (0x10000000, 0x00000000). Buffers
+ * in the M4's .data (e.g. the PCD handle, which holds the EP0 setup buffer) are
+ * at the alias. */
+static inline uint32_t USB_DmaAddr(uint32_t addr)
+{
+	if ((addr >= 0x10000000U) && (addr < 0x10060000U)) {
+		return addr + 0x20000000U; /* SRAM1-4 */
+	}
+	if (addr < 0x00010000U) {
+		return addr + 0x38000000U; /* RETRAM */
+	}
+	return addr;
+}
+#else
+#define USB_DmaAddr(addr) (addr)
+#endif
 /* Private functions ---------------------------------------------------------*/
 #if defined(USB_OTG_FS) || defined(USB_OTG_HS)
 static HAL_StatusTypeDef USB_CoreReset(USB_OTG_GlobalTypeDef *USBx);
@@ -687,7 +707,7 @@ HAL_StatusTypeDef USB_EPStartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_EPTypeDef
 
 		if (dma == 1U) {
 			if ((uint32_t)ep->dma_addr != 0U) {
-				USBx_INEP(epnum)->DIEPDMA = (uint32_t)(ep->dma_addr);
+				USBx_INEP(epnum)->DIEPDMA = USB_DmaAddr((uint32_t)(ep->dma_addr));
 			}
 
 			if (ep->type == EP_TYPE_ISOC) {
@@ -742,7 +762,7 @@ HAL_StatusTypeDef USB_EPStartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_EPTypeDef
 
 		if (dma == 1U) {
 			if ((uint32_t)ep->xfer_buff != 0U) {
-				USBx_OUTEP(epnum)->DOEPDMA = (uint32_t)(ep->xfer_buff);
+				USBx_OUTEP(epnum)->DOEPDMA = USB_DmaAddr((uint32_t)(ep->xfer_buff));
 			}
 		}
 
@@ -802,7 +822,7 @@ HAL_StatusTypeDef USB_EP0StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_EPTypeDe
 
 		if (dma == 1U) {
 			if ((uint32_t)ep->dma_addr != 0U) {
-				USBx_INEP(epnum)->DIEPDMA = (uint32_t)(ep->dma_addr);
+				USBx_INEP(epnum)->DIEPDMA = USB_DmaAddr((uint32_t)(ep->dma_addr));
 			}
 
 			/* EP enable, IN data in FIFO */
@@ -833,7 +853,7 @@ HAL_StatusTypeDef USB_EP0StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_EPTypeDe
 
 		if (dma == 1U) {
 			if ((uint32_t)ep->xfer_buff != 0U) {
-				USBx_OUTEP(epnum)->DOEPDMA = (uint32_t)(ep->xfer_buff);
+				USBx_OUTEP(epnum)->DOEPDMA = USB_DmaAddr((uint32_t)(ep->xfer_buff));
 			}
 		}
 
@@ -1255,7 +1275,7 @@ HAL_StatusTypeDef USB_EP0_OutStart(USB_OTG_GlobalTypeDef *USBx, uint8_t dma, uin
 	USBx_OUTEP(0U)->DOEPTSIZ |= USB_OTG_DOEPTSIZ_STUPCNT;
 
 	if (dma == 1U) {
-		USBx_OUTEP(0U)->DOEPDMA = (uint32_t)psetup;
+		USBx_OUTEP(0U)->DOEPDMA = USB_DmaAddr((uint32_t)psetup);
 		/* EP enable */
 		USBx_OUTEP(0U)->DOEPCTL |= USB_OTG_DOEPCTL_EPENA | USB_OTG_DOEPCTL_USBAEP;
 	}
