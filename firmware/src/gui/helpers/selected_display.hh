@@ -31,10 +31,15 @@ inline unsigned count_fullscreen_displays(ModuleInfoView const &info) {
 	return count;
 }
 
-inline std::string selected_display_message(PatchData const &pd, uint16_t module_id, Element const &el) {
+// First line of a display's name
+inline std::string_view display_name(Element const &el) {
 	using namespace std::literals;
 	auto name = base_element(el).short_name;
-	name = name.substr(0, name.find_first_of("\n\0"sv));
+	return name.substr(0, name.find_first_of("\n\0"sv));
+}
+
+inline std::string selected_display_message(PatchData const &pd, uint16_t module_id, Element const &el) {
+	auto name = display_name(el);
 
 	std::string msg = "Idle Display: ";
 	if (name.size())
@@ -76,15 +81,35 @@ inline std::optional<unsigned> find_selected_display_element(ModuleInfoView cons
 	return found;
 }
 
-// Light index of the patch's selected display, if it matches a display of its module
-inline std::optional<uint16_t> selected_display_light_idx(PatchData const &patch) {
+// The display a patch's Idle Display entry refers to
+struct ResolvedSelectedDisplay {
+	uint16_t module_id;
+	ElementCount::Indices indices;
+	std::string name; // e.g. "Djembe Waveform": the module's name and the display's
+};
+
+// The patch's Idle Display, if it has one that matches a display of its module
+inline std::optional<ResolvedSelectedDisplay> resolve_selected_display(PatchData const &patch) {
 	auto ss = patch.find_selected_display();
 	if (!ss || ss->module_id >= patch.module_slugs.size())
 		return std::nullopt;
 
 	auto info = ModuleFactory::getModuleInfo(patch.module_slugs[ss->module_id]);
-	if (auto i = find_selected_display_element(info, *ss))
-		return info.indices[*i].light_idx;
+	auto i = find_selected_display_element(info, *ss);
+	if (!i)
+		return std::nullopt;
+
+	auto name = module_display_name(patch, ss->module_id);
+	if (auto el_name = display_name(info.elements[*i]); el_name.size())
+		name += " " + std::string{el_name};
+
+	return ResolvedSelectedDisplay{.module_id = ss->module_id, .indices = info.indices[*i], .name = name};
+}
+
+// Light index of the patch's selected display, if it matches a display of its module
+inline std::optional<uint16_t> selected_display_light_idx(PatchData const &patch) {
+	if (auto resolved = resolve_selected_display(patch))
+		return resolved->indices.light_idx;
 	return std::nullopt;
 }
 
