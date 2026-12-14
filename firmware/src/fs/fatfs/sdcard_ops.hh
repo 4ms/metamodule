@@ -19,6 +19,37 @@ public:
 
 	SDCardOps() = default;
 
+	void poll_async() {
+		sd.poll();
+	}
+
+	// While it exists, write() may return before the data has been read from the caller's buffer.
+	// The caller must not change the buffer until buffer_in_use() returns false.
+	struct AsyncWriteScope {
+		SDCardOps &ops;
+		explicit AsyncWriteScope(SDCardOps &ops)
+			: ops{ops} {
+			ops.async_write_allowed = true;
+		}
+		~AsyncWriteScope() {
+			ops.async_write_allowed = false;
+		}
+	};
+
+	bool buffer_in_use() {
+		sd.poll();
+		return sd.buffer_in_use();
+	}
+
+	bool busy() {
+		return sd.poll() != mdrivlib::SDCard<ConfT>::AsyncState::Idle;
+	}
+
+	// The data of the last async write did not reach the card
+	bool take_transfer_error() {
+		return sd.take_transfer_error();
+	}
+
 	// A card that was removed reports STA_NOINIT too. Otherwise FatFS keeps
 	// using the volume it mounted from that card, and the root dir of the
 	// removed card still opens (it needs no disk read).
@@ -60,7 +91,21 @@ public:
 			return RES_NOTRDY;
 		}
 
+		// A programming error of the previous async write is reported on this write
+		sd.wait_idle();
+		if (sd.take_async_error())
+			return RES_ERROR;
+
 		const uint32_t size_bytes = num_sectors * sd.BlockSize;
+		const bool aligned = ((uint32_t)src & 0b11) == 0;
+
+		// FatFS writes its own buffers (FAT, directories, file buffer) one sector at a time, so only
+		// multi-sector writes come from the caller's buffer
+		if (async_write_allowed && num_sectors > 1 && aligned) {
+			auto ok = sd.start_write_dma({src, size_bytes}, sector_start);
+			return ok ? RES_OK : RES_ERROR;
+		}
+
 		auto ok = sd.write({src, size_bytes}, sector_start);
 		return ok ? RES_OK : RES_ERROR;
 	}
@@ -99,7 +144,8 @@ public:
 			} break;
 
 			case CTRL_SYNC: {
-				return RES_OK;
+				sd.wait_idle();
+				return sd.take_async_error() ? RES_ERROR : RES_OK;
 			} break;
 
 			default:
@@ -111,6 +157,7 @@ public:
 
 private:
 	Status _status = Status::NotInit;
+	bool async_write_allowed = false;
 };
 
 } // namespace MetaModule
