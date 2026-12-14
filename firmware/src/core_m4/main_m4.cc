@@ -8,6 +8,7 @@
 #include "fs/fs_messages.hh"
 #include "fs/module_fs_message_handler.hh"
 #include "hsem_handler.hh"
+#include "loop_period_monitor.hh"
 #include "usb/device_settings_messages.hh"
 #include "usb/usb_manager.hh"
 
@@ -112,7 +113,12 @@ int main() {
 	// usb.get_device_info_seq() increments on disconnection and class activation
 	uint32_t last_published_info_seq = usb.get_device_info_seq();
 
+	// Uncomment to print the longest pass of this loop every 5 seconds
+	// LoopPeriodMonitor loop_monitor;
+
 	while (true) {
+		// loop_monitor.start_pass();
+
 		controls.process();
 
 		usb.process();
