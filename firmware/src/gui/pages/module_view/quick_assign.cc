@@ -103,7 +103,7 @@ void ModuleViewPage::handle_quick_assign() {
 			}
 		}
 
-		// Selected display quick assign: push+turn encoder toggles it, once per press
+		// Idle Display quick assign: push+turn encoder toggles it, once per press
 		else if (fullscreen_display(current_element->element))
 		{
 			if (auto motion = metaparams.rotary_pushed.use_motion(); motion != 0) {

@@ -13,7 +13,7 @@ namespace MetaModule
 {
 
 // A graphic display that the module view lists and can show full-screen, and so can be the
-// patch's selected display. Tiny displays are treated as lights (see ModView::is_light_only), and
+// patch's Idle Display (stored in the patch as its selected display). Tiny displays are treated as lights (see ModView::is_light_only), and
 // unnamed elements are not listed.
 inline DynamicGraphicDisplay const *fullscreen_display(Element const &el) {
 	auto display = std::get_if<DynamicGraphicDisplay>(&el);
@@ -36,7 +36,7 @@ inline std::string selected_display_message(PatchData const &pd, uint16_t module
 	auto name = base_element(el).short_name;
 	name = name.substr(0, name.find_first_of("\n\0"sv));
 
-	std::string msg = "Selected display: ";
+	std::string msg = "Idle Display: ";
 	if (name.size())
 		msg += "'" + std::string{name} + "' on ";
 	return msg + module_display_name(pd, module_id);
@@ -109,5 +109,37 @@ inline std::optional<PageArguments> selected_display_page_args(PatchData const &
 		.screensaver_mode = true,
 	};
 }
+
+// Decides when to check whether a playing patch's Idle Display can be found: once for each patch
+// and Idle Display entry, so changing the entry (e.g. sending the patch again from VCV Rack with a
+// different display) checks again, but an unchanged one isn't checked every frame
+class SelectedDisplayCheck {
+public:
+	bool needs_check(PatchLocHash loc_hash, std::optional<SelectedDisplay> const &entry) {
+		if (checked && checked_loc_hash == loc_hash && same_entry(checked_entry, entry))
+			return false;
+
+		checked = true;
+		checked_loc_hash = loc_hash;
+		checked_entry = entry;
+		return true;
+	}
+
+	// Check again next time, e.g. after the patch is reloaded
+	void reset() {
+		checked = false;
+	}
+
+private:
+	static bool same_entry(std::optional<SelectedDisplay> const &a, std::optional<SelectedDisplay> const &b) {
+		if (!a || !b)
+			return !a && !b;
+		return a->module_id == b->module_id && a->light_id == b->light_id && a->position_mm == b->position_mm;
+	}
+
+	bool checked = false;
+	PatchLocHash checked_loc_hash{};
+	std::optional<SelectedDisplay> checked_entry{};
+};
 
 } // namespace MetaModule

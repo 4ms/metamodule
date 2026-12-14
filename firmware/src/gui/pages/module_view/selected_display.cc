@@ -38,7 +38,7 @@ void ModuleViewPage::deselect_display() {
 	patch->clear_selected_display();
 	patches.mark_view_patch_modified();
 
-	notify_queue.put({"Display deselected", Notification::Priority::Status, 1500});
+	notify_queue.put({"Idle Display removed", Notification::Priority::Status, 1500});
 
 	populate_roller();
 }
@@ -54,7 +54,7 @@ void ModuleViewPage::enter_choose_display() {
 
 	change_roller_listing();
 
-	notify_queue.put({"Choose the display to show when idle", Notification::Priority::Status, 2000});
+	notify_queue.put({"Choose the Idle Display", Notification::Priority::Status, 2000});
 }
 
 void ModuleViewPage::exit_choose_display() {

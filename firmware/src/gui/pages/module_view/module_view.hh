@@ -63,7 +63,7 @@ struct ModuleViewPage : PageBase {
 		auto roller_label = lv_obj_get_child(ui_ElementRoller, 0);
 		lv_label_set_recolor(roller_label, true);
 
-		// The roller font has no star, which marks the selected display: fall back to a font that does
+		// The roller font has no star, which marks the Idle Display: fall back to a font that does
 		roller_font = ui_font_MuseoSansRounded70016;
 		roller_font.fallback = &ui_font_Star16;
 		lv_obj_set_style_text_font(ui_ElementRoller, &roller_font, LV_PART_MAIN);
@@ -508,7 +508,7 @@ private:
 			lv_label_set_text(ui_ModuleViewCableCreateLabel,
 							  gui_state.new_cable	 ? "Creating a cable" :
 							  gui_state.new_expander ? "Attaching an expander" :
-													   "Choosing a display");
+													   "Choosing Idle Display");
 			lv_label_set_text(ui_ModuleViewCabelCancelLabel, choosing_display ? "Cancel" : "Cancel Cable");
 			lv_obj_set_style_pad_bottom(ui_ElementRollerButtonCont, 8, LV_PART_MAIN);
 			lv_obj_set_style_pad_row(ui_ElementRollerButtonCont, 8, LV_PART_MAIN);

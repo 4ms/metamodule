@@ -66,3 +66,47 @@ TEST_CASE("find_selected_display_element by position") {
 	// A tiny display at that spot is not a candidate
 	CHECK_FALSE(find_selected_display_element(info(), at(20, 10)));
 }
+
+TEST_CASE("SelectedDisplayCheck checks once per patch and Idle Display entry") {
+	SelectedDisplayCheck check;
+	PatchLocHash patch_a{"a.yml", Volume::SDCard};
+	PatchLocHash patch_b{"b.yml", Volume::SDCard};
+	SelectedDisplay by_light{.module_id = 1, .light_id = 1024};
+	SelectedDisplay by_position{.module_id = 1, .position_mm = std::pair{2.f, 10.f}};
+
+	CHECK(check.needs_check(patch_a, by_light));
+	CHECK_FALSE(check.needs_check(patch_a, by_light));
+
+	// Same file, different entry (e.g. sent again from VCV Rack with another display chosen)
+	CHECK(check.needs_check(patch_a, by_position));
+	CHECK_FALSE(check.needs_check(patch_a, by_position));
+	CHECK(check.needs_check(patch_a, SelectedDisplay{.module_id = 1, .position_mm = std::pair{20.f, 10.f}}));
+	CHECK(check.needs_check(patch_a, SelectedDisplay{.module_id = 2, .position_mm = std::pair{20.f, 10.f}}));
+
+	// Entry removed, then added back
+	CHECK(check.needs_check(patch_a, std::nullopt));
+	CHECK_FALSE(check.needs_check(patch_a, std::nullopt));
+	CHECK(check.needs_check(patch_a, by_light));
+
+	// Another patch with the same entry
+	CHECK(check.needs_check(patch_b, by_light));
+	CHECK_FALSE(check.needs_check(patch_b, by_light));
+
+	// Reloaded
+	check.reset();
+	CHECK(check.needs_check(patch_b, by_light));
+	CHECK_FALSE(check.needs_check(patch_b, by_light));
+}
+
+TEST_CASE("selected_display_message") {
+	PatchData pd;
+	pd.module_slugs.push_back("4msCompany:HubMedium");
+	pd.module_slugs.push_back("4msCompany:Test");
+	pd.set_module_alias(1, "My Module");
+
+	CHECK(selected_display_message(pd, 1, elements[0]) == "Idle Display: 'Display 0' on My Module");
+
+	// Only the first line of a multi-line name
+	CHECK(selected_display_message(pd, 1, display("Wave\nform", 0, 0, 10, 10)) == "Idle Display: 'Wave' on My Module");
+	CHECK(selected_display_message(pd, 1, display("", 0, 0, 10, 10)) == "Idle Display: My Module");
+}

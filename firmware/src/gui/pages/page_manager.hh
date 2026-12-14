@@ -64,8 +64,8 @@ class PageManager {
 	MidiMapViewPage page_midimap{info};
 	FullscreenGraphicPage page_fullscreen_graphic{info};
 
-	std::optional<PatchLocHash> checked_selected_display_patch{};
-	// The selected display was already being shown when the screensaver started
+	SelectedDisplayCheck idle_display_check;
+	// The Idle Display was already being shown when the screensaver started
 	bool screensaver_in_place = false;
 
 	enum class MidiPCLoadState { Idle, Requesting, Loading };
@@ -408,20 +408,25 @@ public:
 		}
 	}
 
-	// Warn once when a patch starts playing if its selected display can't be found,
-	// e.g. a patch made in VCV Rack that refers to a display this module doesn't have here
+	// Warn when a patch starts playing if its Idle Display can't be found, e.g. a patch made in
+	// VCV Rack that refers to a display this module doesn't have here. Warn again whenever the
+	// entry changes or the patch is reloaded.
 	void check_selected_display() {
+		if (info.patch_playloader.is_loading_patch()) {
+			idle_display_check.reset();
+			return;
+		}
+
 		auto patch = info.open_patch_manager.get_playing_patch();
-		if (!patch || info.patch_playloader.is_loading_patch())
+		if (!patch)
 			return;
 
-		auto loc_hash = info.open_patch_manager.get_playing_patch_loc_hash();
-		if (checked_selected_display_patch == loc_hash)
+		auto ss = patch->find_selected_display();
+		if (!idle_display_check.needs_check(info.open_patch_manager.get_playing_patch_loc_hash(), ss))
 			return;
-		checked_selected_display_patch = loc_hash;
 
-		if (auto ss = patch->find_selected_display(); ss && !selected_display_light_idx(*patch)) {
-			info.notify_queue.put({"Selected display not found on " + module_display_name(*patch, ss->module_id) +
+		if (ss && !selected_display_light_idx(*patch)) {
+			info.notify_queue.put({"Idle Display not found on " + module_display_name(*patch, ss->module_id) +
 									   ": the screensaver will be blank",
 								   Notification::Priority::Info,
 								   3000});

@@ -58,7 +58,7 @@ public:
 		, moduleViewActionReplaceBut{create_lv_list_button(ui_ModuleViewActionMenu, "Replace...")}
 		, moduleViewActionMoveBut{create_lv_list_button(ui_ModuleViewActionMenu, "Move")}
 		, moduleViewActionExpanderBut{create_lv_list_button(ui_ModuleViewActionMenu, "Expanders...")}
-		, moduleViewActionSelectDisplayBut{create_lv_list_button(ui_ModuleViewActionMenu, "Select display")} {
+		, moduleViewActionSelectDisplayBut{create_lv_list_button(ui_ModuleViewActionMenu, "Idle Display: Off")} {
 		lv_obj_set_parent(ui_ModuleViewActionMenu, lv_layer_top());
 		lv_show(ui_ModuleViewActionMenu);
 		lv_show(moduleViewActionPresetBut);
@@ -253,12 +253,12 @@ public:
 			lv_group_activate(group);
 	}
 
-	// The module view should list its displays to choose the selected display from
+	// The module view should list its displays to choose the Idle Display from
 	bool take_choose_display_request() {
 		return std::exchange(choose_display_requested, false);
 	}
 
-	// The patch's selected display changed: the module view should refresh its list
+	// The patch's Idle Display changed: the module view should refresh its list
 	bool take_selected_display_changed() {
 		return std::exchange(selected_display_changed, false);
 	}
@@ -657,7 +657,7 @@ private:
 			PageArguments{.patch_loc_hash = page->patches.get_view_patch_loc_hash(), .module_id = this_id});
 	}
 
-	// Selected display
+	// Idle Display (stored in the patch as its selected display)
 
 	void update_select_display_button() {
 		auto *pd = patches.get_view_patch();
@@ -668,13 +668,13 @@ private:
 		const char *text = "";
 		if (ss && ss->module_id == module_idx) {
 			select_display_action = SelectDisplayAction::Remove;
-			text = "Deselect display";
+			text = "\xEF\x80\x8CIdle Display: On";
 		} else if (num_displays == 1) {
 			select_display_action = SelectDisplayAction::Set;
-			text = "Select display";
+			text = "Idle Display: Off";
 		} else if (num_displays > 1) {
 			select_display_action = SelectDisplayAction::Choose;
-			text = "Select display...";
+			text = "Idle Display: Off";
 		} else {
 			select_display_action = SelectDisplayAction::None;
 		}
@@ -713,7 +713,7 @@ private:
 			case SelectDisplayAction::Remove:
 				pd->clear_selected_display();
 				patches.mark_view_patch_modified();
-				notify_queue.put({"Display deselected", Notification::Priority::Status, 1500});
+				notify_queue.put({"Idle Display removed", Notification::Priority::Status, 1500});
 				selected_display_changed = true;
 				update_select_display_button();
 				break;
