@@ -1,0 +1,15 @@
+PatchData:
+  patch_name: USB MIDI Echo
+  description: Sends all USB MIDI back to the computer, for usb_device_stress.py --midi
+  module_slugs:
+    0: '4msCompany:HubMedium'
+    1: 'UsbStress:MidiEcho'
+  int_cables: []
+  mapped_ins: []
+  mapped_outs: []
+  static_knobs: []
+  mapped_knobs: []
+  midi_maps:
+    name: ''
+    set: []
+  midi_poly_num: 0
