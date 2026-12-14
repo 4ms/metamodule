@@ -12,8 +12,10 @@
 namespace MetaModule
 {
 
+// The patch's Idle Display is stored in the patch as its "selected display".
+
 // A graphic display that the module view lists and can show full-screen, and so can be the
-// patch's Idle Display (stored in the patch as its selected display). Tiny displays are treated as lights (see ModView::is_light_only), and
+// patch's Idle Display. Tiny displays are treated as lights (see ModView::is_light_only), and
 // unnamed elements are not listed.
 inline DynamicGraphicDisplay const *fullscreen_display(Element const &el) {
 	auto display = std::get_if<DynamicGraphicDisplay>(&el);
@@ -47,7 +49,7 @@ inline std::string selected_display_message(PatchData const &pd, uint16_t module
 	return msg + module_display_name(pd, module_id);
 }
 
-// Index in info.elements of the display a selected display entry refers to, or nullopt if there's
+// Index in info.elements of the display an Idle Display entry refers to, or nullopt if there's
 // no such full-screen display. Entries with a position (from VCV Rack) match the display whose
 // top-left corner is nearest, within 1mm.
 inline std::optional<unsigned> find_selected_display_element(ModuleInfoView const &info, SelectedDisplay const &ss) {
@@ -106,14 +108,14 @@ inline std::optional<ResolvedSelectedDisplay> resolve_selected_display(PatchData
 	return ResolvedSelectedDisplay{.module_id = ss->module_id, .indices = info.indices[*i], .name = name};
 }
 
-// Light index of the patch's selected display, if it matches a display of its module
+// Light index of the patch's Idle Display, if it matches a display of its module
 inline std::optional<uint16_t> selected_display_light_idx(PatchData const &patch) {
 	if (auto resolved = resolve_selected_display(patch))
 		return resolved->indices.light_idx;
 	return std::nullopt;
 }
 
-// Page arguments to show the patch's selected display on the FullscreenGraphic page,
+// Page arguments to show the patch's Idle Display on the FullscreenGraphic page,
 // or nullopt if it has none, or it no longer matches a display of that module
 inline std::optional<PageArguments> selected_display_page_args(PatchData const &patch, PatchLocHash patch_loc_hash) {
 	auto ss = patch.find_selected_display();

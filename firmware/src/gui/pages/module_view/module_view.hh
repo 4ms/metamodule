@@ -713,7 +713,7 @@ private:
 
 	bool suppress_next_click = false;
 
-	// Listing only this module's displays, to pick one as the patch's selected display
+	// Listing only this module's displays, to pick one as the patch's Idle Display
 	bool choosing_display = false;
 	bool quick_control_mode = false;
 	bool display_toggled_this_press = false;
