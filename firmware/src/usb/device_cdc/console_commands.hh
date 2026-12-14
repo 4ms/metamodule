@@ -203,6 +203,9 @@ private:
 				   "Put a path with spaces in quotes: load \"sdc:/My Patch.yml\"\n");
 		}
 
+		else if (is("CPU"))
+			return send(DevDriveCommand::CpuLoad);
+
 		else if (is("COL"))
 			reader_.set_color(true);
 
@@ -226,6 +229,8 @@ private:
 		printf("Commands:\n"
 			   "  load     open a patch file and play it,\n"
 			   "           e.g. load sdc:/MyPatch.yml, quote paths with spaces\n"
+			   "  cpu      live CPU load of the playing patch, per module\n"
+			   "           (average over 1 second)\n"
 			   "  col      console color on\n"
 			   "  mono     console color off (default)\n");
 		if (with_dev_drive)
