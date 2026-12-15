@@ -103,6 +103,8 @@ static int8_t SCSI_CheckAddressRange(USBD_HandleTypeDef *pdev, uint8_t lun,
 
 static int8_t SCSI_ProcessRead(USBD_HandleTypeDef *pdev, uint8_t lun);
 static int8_t SCSI_ProcessWrite(USBD_HandleTypeDef *pdev, uint8_t lun);
+static uint8_t *SCSI_GetDirectBuffer(USBD_HandleTypeDef *pdev, uint8_t lun, uint32_t *len, uint8_t is_write);
+static void SCSI_PrepareWriteChunk(USBD_HandleTypeDef *pdev, uint8_t lun);
 
 static int8_t SCSI_UpdateBotData(USBD_MSC_BOT_HandleTypeDef *hmsc,
                                  uint8_t *pBuff, uint16_t length);
@@ -1093,11 +1095,9 @@ static int8_t SCSI_Write10(USBD_HandleTypeDef *pdev, uint8_t lun, uint8_t *param
       return -1;
     }
 
-    len = MIN(len, MSC_MEDIA_PACKET);
-
     /* Prepare EP to receive first data packet */
     hmsc->bot_state = USBD_BOT_DATA_OUT;
-    (void)USBD_LL_PrepareReceive(pdev, MSCOutEpAdd, hmsc->bot_data, len);
+    SCSI_PrepareWriteChunk(pdev, lun);
   }
   else /* Write Process ongoing */
   {
@@ -1196,11 +1196,9 @@ static int8_t SCSI_Write12(USBD_HandleTypeDef *pdev, uint8_t lun, uint8_t *param
       return -1;
     }
 
-    len = MIN(len, MSC_MEDIA_PACKET);
-
     /* Prepare EP to receive first data packet */
     hmsc->bot_state = USBD_BOT_DATA_OUT;
-    (void)USBD_LL_PrepareReceive(pdev, MSCOutEpAdd, hmsc->bot_data, len);
+    SCSI_PrepareWriteChunk(pdev, lun);
   }
   else /* Write Process ongoing */
   {
@@ -1441,17 +1439,25 @@ static int8_t SCSI_ProcessRead(USBD_HandleTypeDef *pdev, uint8_t lun)
   MSCInEpAdd = USBD_CoreGetEPAdd(pdev, USBD_EP_IN, USBD_EP_TYPE_BULK, (uint8_t)pdev->classId);
 #endif /* USE_USBD_COMPOSITE */
 
-  len = MIN(len, MSC_MEDIA_PACKET);
+  /* 4ms local addition: send straight from the medium when the storage layer
+     allows it, else copy into bot_data first */
+  uint8_t *buf = SCSI_GetDirectBuffer(pdev, lun, &len, 0U);
 
-  if (((USBD_StorageTypeDef *)pdev->pUserData[pdev->classId])->Read(lun, hmsc->bot_data,
-                                                                    p_scsi_blk->addr,
-                                                                    (len / p_scsi_blk->size)) < 0)
+  if (buf == NULL)
   {
-    SCSI_SenseCode(pdev, lun, HARDWARE_ERROR, UNRECOVERED_READ_ERROR);
-    return -1;
+    len = MIN(len, MSC_MEDIA_PACKET);
+
+    if (((USBD_StorageTypeDef *)pdev->pUserData[pdev->classId])->Read(lun, hmsc->bot_data,
+                                                                      p_scsi_blk->addr,
+                                                                      (len / p_scsi_blk->size)) < 0)
+    {
+      SCSI_SenseCode(pdev, lun, HARDWARE_ERROR, UNRECOVERED_READ_ERROR);
+      return -1;
+    }
+    buf = hmsc->bot_data;
   }
 
-  (void)USBD_LL_Transmit(pdev, MSCInEpAdd, hmsc->bot_data, len);
+  (void)USBD_LL_Transmit(pdev, MSCInEpAdd, buf, len);
 
   p_scsi_blk->addr += (len / p_scsi_blk->size);
   p_scsi_blk->len -= (len / p_scsi_blk->size);
@@ -1493,13 +1499,29 @@ static int8_t SCSI_ProcessWrite(USBD_HandleTypeDef *pdev, uint8_t lun)
   MSCOutEpAdd = USBD_CoreGetEPAdd(pdev, USBD_EP_OUT, USBD_EP_TYPE_BULK, (uint8_t)pdev->classId);
 #endif /* USE_USBD_COMPOSITE */
 
-  len = MIN(len, MSC_MEDIA_PACKET);
-
-  if (((USBD_StorageTypeDef *)pdev->pUserData[pdev->classId])->Write(lun, hmsc->bot_data, p_scsi_blk->addr,
-                                                                     (len / p_scsi_blk->size)) < 0)
+  if (hmsc->bot_direct_len != 0U)
   {
-    SCSI_SenseCode(pdev, lun, HARDWARE_ERROR, WRITE_FAULT);
-    return -1;
+    /* 4ms local addition: the data went straight to the medium. Fail the
+       write, as Write would have, if the medium went away meanwhile */
+    len = hmsc->bot_direct_len;
+    hmsc->bot_direct_len = 0U;
+
+    if (((USBD_StorageTypeDef *)pdev->pUserData[pdev->classId])->IsReady(lun) != 0)
+    {
+      SCSI_SenseCode(pdev, lun, HARDWARE_ERROR, WRITE_FAULT);
+      return -1;
+    }
+  }
+  else
+  {
+    len = MIN(len, MSC_MEDIA_PACKET);
+
+    if (((USBD_StorageTypeDef *)pdev->pUserData[pdev->classId])->Write(lun, hmsc->bot_data, p_scsi_blk->addr,
+                                                                       (len / p_scsi_blk->size)) < 0)
+    {
+      SCSI_SenseCode(pdev, lun, HARDWARE_ERROR, WRITE_FAULT);
+      return -1;
+    }
   }
 
   p_scsi_blk->addr += (len / p_scsi_blk->size);
@@ -1514,13 +1536,81 @@ static int8_t SCSI_ProcessWrite(USBD_HandleTypeDef *pdev, uint8_t lun)
   }
   else
   {
-    len = MIN((p_scsi_blk->len * p_scsi_blk->size), MSC_MEDIA_PACKET);
-
     /* Prepare EP to Receive next packet */
-    (void)USBD_LL_PrepareReceive(pdev, MSCOutEpAdd, hmsc->bot_data, len);
+    SCSI_PrepareWriteChunk(pdev, lun);
   }
 
   return 0;
+}
+
+/**
+  * @brief  SCSI_GetDirectBuffer
+  *         4ms local addition: ask the storage layer for direct access to the
+  *         next chunk of a READ/WRITE, so the USB core moves the data to or
+  *         from the medium without a copy through bot_data
+  * @param  lun: Logical unit number
+  * @param  len: in: bytes left in the command; out: bytes of the chunk, if a
+  *         buffer is returned
+  * @param  is_write: nonzero for a WRITE
+  * @retval the buffer, or NULL to use bot_data
+  */
+static uint8_t *SCSI_GetDirectBuffer(USBD_HandleTypeDef *pdev, uint8_t lun, uint32_t *len, uint8_t is_write)
+{
+  USBD_MSC_BOT_HandleTypeDef *hmsc = (USBD_MSC_BOT_HandleTypeDef *)pdev->pClassDataCmsit[pdev->classId];
+  USBD_StorageTypeDef *ops = (USBD_StorageTypeDef *)pdev->pUserData[pdev->classId];
+  USBD_MSC_BOT_LUN_TypeDef *p_scsi_blk = &hmsc->scsi_blk[lun];
+  uint32_t mps = (pdev->dev_speed == USBD_SPEED_HIGH) ? MSC_MAX_HS_PACKET : MSC_MAX_FS_PACKET;
+  uint32_t max = MIN(MSC_DIRECT_MAX_XFER, 1023U * mps);
+  uint32_t n;
+  uint8_t *buf;
+
+  if ((ops->GetDirectBuffer == NULL) || (p_scsi_blk->size == 0U))
+  {
+    return NULL;
+  }
+
+  n = MIN(*len, max - (max % p_scsi_blk->size));
+  if (n == 0U)
+  {
+    return NULL;
+  }
+
+  buf = ops->GetDirectBuffer(lun, p_scsi_blk->addr, n / p_scsi_blk->size, is_write);
+  if (buf != NULL)
+  {
+    *len = n;
+  }
+
+  return buf;
+}
+
+/**
+  * @brief  SCSI_PrepareWriteChunk
+  *         4ms local addition: arm the OUT endpoint for the next chunk of a
+  *         WRITE, straight into the medium if the storage layer allows it,
+  *         else into bot_data. MSCOutEpAdd must already be set.
+  * @param  lun: Logical unit number
+  * @retval None
+  */
+static void SCSI_PrepareWriteChunk(USBD_HandleTypeDef *pdev, uint8_t lun)
+{
+  USBD_MSC_BOT_HandleTypeDef *hmsc = (USBD_MSC_BOT_HandleTypeDef *)pdev->pClassDataCmsit[pdev->classId];
+  USBD_MSC_BOT_LUN_TypeDef *p_scsi_blk = &hmsc->scsi_blk[lun];
+  uint32_t len = p_scsi_blk->len * p_scsi_blk->size;
+  uint8_t *buf = SCSI_GetDirectBuffer(pdev, lun, &len, 1U);
+
+  if (buf != NULL)
+  {
+    hmsc->bot_direct_len = len;
+  }
+  else
+  {
+    hmsc->bot_direct_len = 0U;
+    len = MIN(len, MSC_MEDIA_PACKET);
+    buf = hmsc->bot_data;
+  }
+
+  (void)USBD_LL_PrepareReceive(pdev, MSCOutEpAdd, buf, len);
 }
 
 
