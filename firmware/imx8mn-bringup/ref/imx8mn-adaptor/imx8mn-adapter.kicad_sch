@@ -1,0 +1,216 @@
+(kicad_sch
+	(version 20260306)
+	(generator "eeschema")
+	(generator_version "10.0")
+	(uuid "c39956e1-7842-5289-926a-9e7605d1c013")
+	(paper "A3")
+	(title_block
+		(title "i.MX8MN SOM adapter for MetaModule Pro p1")
+		(date "2026-11-27")
+		(rev "0.1 draft")
+		(company "4ms Company")
+		(comment 1 "Draft, generated from p1 + SOM (SCH-38823 A1) netlists. Not yet reviewed.")
+	)
+	(lib_symbols)
+	(text "DRAFT: adapter that lets the NXP 8MNANOLPD4-CPU SOM (i.MX8M Nano, from the 8MNANOLPD4-EVK) take the place of the mp257 brainboard on MetaModule Pro p1.\n\nWhat it does\n- Bottom: the brainboard's three Hirose DF40 plugs (same parts, same positions), so it plugs into p1's sockets A, B, C.\n- Top: DF40 mates for the SOM's J4, J5 and J7 (the ENET connector).\n- Power: p1 +5V -> SOM VSYS_5V. SOM VDD_3V3 (PCA9450 BUCK4) -> p1 +3V3 (p1 has no 3.3V regulator; the brainboard supplied it).\n- DSI (4 lanes), USB1 (OTG, role set in software; p1's FUSB302 does the Type-C side), SD2 -> p1 microSD, SAI3 -> PCM3168: direct.\n- All other p1 signals are on 3.3V pads (SAI3/SPDIF, SAI5/PDM, ECSPI2, SD2 spare pins, ENET pads with NVCC_ENET = 3.3V).\n- Level shifters only where the pads are 1.8V: I2C2, I2C3 (PCA9306), UART2 console and UART3 MIDI (SN74LVC2T45).\n- I2C4 on ECSPI2_MISO/SS0 (3.3V, ALT I2C4). ESP32 UART on UART4 via ECSPI2_SCLK/MOSI (3.3V). p1 I2C6 is joined to I2C3 (JP1/JP2).\n- JTAG header (1.8V), console header (3.3V), reset and ON/OFF buttons, boot-mode DIP switch.\n\np1 signal -> i.MX8MN pad (GPIO)\n  SDMMC_D0-3, CMD, CLK  -> SD2 (uSDHC2)          SAI_MCLK/LRCLK/SCLK/DAC/ADC -> SAI3_MCLK/TXFS/TXC/TXD/RXD\n  ESP_RXD0 / ESP_TXD0   -> UART4 TX/RX on ECSPI2_MOSI / ECSPI2_SCLK\n  I2C4_SCL / I2C4_SDA   -> ECSPI2_MISO / ECSPI2_SS0 (I2C4)      I2C2, I2C3 -> I2C2, I2C3 via PCA9306\n  DIN_MIDI_OUT / _IN    -> UART3_TXD / UART3_RXD via U3/U4\n  GATE_IN1 / GATE_IN2   -> SAI3_RXFS (GPIO4_IO28, GPT1_CAPTURE1) / SAI3_RXC (GPIO4_IO29)\n  SCREEN_LED_ENABLE     -> SPDIF_TX (GPIO5_IO03, PWM3_OUT)    SCREEN_RESET -> SPDIF_RX (GPIO5_IO04)\n  CODEC_RST             -> SPDIF_EXT_CLK (GPIO5_IO05)\n  HP_SENSE / HP_SHUTDOWN -> SAI5_MCLK (GPIO3_IO25) / SAI5_RXFS (GPIO3_IO19)\n  JACKBRD_INT           -> SAI5_RXC (GPIO3_IO20)          GPIO_INT_0..3 -> SAI5_RXD0..3 (GPIO3_IO21..24)\n  FUSB_INT              -> SD2_CD_B (GPIO2_IO12)          DEBUG1 -> SD2_WP (GPIO2_IO20)\n  CTLENC_A/B/BUT        -> ENET_MDC/MDIO/TD3 (GPIO1_IO16/17/18)\n  NAVENC_A/B/BUT        -> ENET_TD2/TD1/TD0 (GPIO1_IO19/20/21)      BACK_BUT -> ENET_TX_CTL (GPIO1_IO22)\n  USB_5V_ENABLE         -> ENET_TXC (GPIO1_IO23)\n  ESP_ENABLE / ESP_BOOT -> ENET_RX_CTL / ENET_RXC (GPIO1_IO24/25), drive open-drain (10k pull-ups to 3V3_ESP on p1)\n  ESP_GPIO8/10/11       -> ENET_RD0/RD1/RD2 (GPIO1_IO26/27/28)     DEBUG0 -> ENET_RD3 (GPIO1_IO29)\n  Encoders, buttons and INT lines have no pull-ups on p1: enable the pad pull-ups.\n  Any two signals on 3.3V pads can be swapped to ease routing (keep UART4/I2C4/PWM3 where they are).\n\nTo check before layout\n- DF40 mate orientation vs the SOM (pin 1, mirroring), SOM outline and connector positions, stack height.\n- USB1_VBUS series resistor (R5) and NVCC_ENET = 3.3V against the 8M Nano datasheet.\n- p1 +3V3 load (screen, LP5018 LEDs, jack board) on top of the SOM's own 3.3V use (BUCK4 is 3A).\n- DSI: route as 100R differential pairs, matched within each pair; keep lanes short."
+		(exclude_from_sim no)
+		(at 30.48 76.2 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left top)
+		)
+		(uuid "66fe7576-0cc7-590c-bc9b-7d51eab330b5")
+	)
+	(sheet
+		(at 213.36 40.64)
+		(size 45.72 20.32)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "3c25f331-3bd7-57d4-877f-15704b21c3a3")
+		(property "Sheetname" "Power, debug, boot"
+			(at 213.36 39.94 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "power_debug.kicad_sch"
+			(at 213.36 61.56 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "imx8mn-adapter"
+				(path "/c39956e1-7842-5289-926a-9e7605d1c013"
+					(page "5")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 30.48 40.64)
+		(size 45.72 20.32)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "3c49459f-9afe-5f07-b836-fc7ee2f1fb89")
+		(property "Sheetname" "p1 connectors"
+			(at 30.48 39.94 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "p1_connectors.kicad_sch"
+			(at 30.48 61.56 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "imx8mn-adapter"
+				(path "/c39956e1-7842-5289-926a-9e7605d1c013"
+					(page "2")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 91.44 40.64)
+		(size 45.72 20.32)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "4e16b0d6-23ed-59df-8f44-430fcc357f1d")
+		(property "Sheetname" "SOM connectors"
+			(at 91.44 39.94 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "som_connectors.kicad_sch"
+			(at 91.44 61.56 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "imx8mn-adapter"
+				(path "/c39956e1-7842-5289-926a-9e7605d1c013"
+					(page "3")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 152.4 40.64)
+		(size 45.72 20.32)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "7e656f2f-6c13-5204-828d-95d56a4968f6")
+		(property "Sheetname" "Level shifting"
+			(at 152.4 39.94 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "level_shift.kicad_sch"
+			(at 152.4 61.56 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "imx8mn-adapter"
+				(path "/c39956e1-7842-5289-926a-9e7605d1c013"
+					(page "4")
+				)
+			)
+		)
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+	(embedded_fonts no)
+)
