@@ -47,6 +47,12 @@ static inline void Error_Handler() {
 #ifndef USBH_OTG_DMA
 #define USBH_OTG_DMA 1U
 #endif
+
+// The only MSC block size supported. USBH_MSC_Read/Write fail on a drive that
+// reports another size, since FatFS and msc_fatfs_ops size their buffers for
+// FF_MAX_SS (512). Checked against FF_MAX_SS in msc_fatfs_ops.hh.
+#define USBH_MSC_BLOCK_SIZE 512U
+
 // Bulk IN pipes that enable it (USBH_LL_SetNakWait) wait in USBH_URB_NAK_WAIT after
 // NAKs, and their class re-activates them every USBH_NAK_SOF_COUNT + 1 (micro)frames.
 #define USBH_IN_NAK_PROCESS 1U
