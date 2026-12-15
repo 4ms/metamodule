@@ -81,6 +81,7 @@ static void HCD_HC_IN_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum);
 static void HCD_HC_OUT_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum);
 static void HCD_RXQLVL_IRQHandler(HCD_HandleTypeDef *hhcd);
 static void HCD_Port_IRQHandler(HCD_HandleTypeDef *hhcd);
+static uint8_t HCD_HC_NextToggle(HCD_HandleTypeDef *hhcd, uint32_t ch_num);
 /**
   * @}
   */
@@ -152,10 +153,18 @@ HAL_StatusTypeDef HAL_HCD_Init(HCD_HandleTypeDef *hhcd)
   hhcd->State = HAL_HCD_STATE_BUSY;
 
   /* Disable DMA mode for FS instance */
+  /* MetaModule: not on MP1, as in HAL_PCD_Init(). This test comes from parts with
+     separate FS and HS cores, where CID bit 8 tells them apart. The MP1 has one
+     HS-capable core with internal DMA, but its CID reads with bit 8 clear, so the
+     test silently turned DMA off. The caller decides (Init.dma_enable). */
+#if !defined(STM32MP1)
   if ((USBx->CID & (0x1U << 8)) == 0U)
   {
     hhcd->Init.dma_enable = 0U;
   }
+#else
+  (void)USBx;
+#endif
 
   /* Disable the Interrupts */
   __HAL_HCD_DISABLE(hhcd);
@@ -1161,6 +1170,56 @@ uint32_t HAL_HCD_HC_GetXferCount(HCD_HandleTypeDef *hhcd, uint8_t chnum)
 }
 
 /**
+  * @brief  MetaModule: progress of an OUT transfer that ended in URB_NOTREADY, in DMA mode.
+  *         With DMA, a channel moves every packet of a transfer by itself, so after a
+  *         transaction error the class can't simply submit the same buffer again: the
+  *         device has already acknowledged some packets. Once the channel has halted,
+  *         this gives the bytes acknowledged and sets the channel's data toggle for
+  *         the packet that follows them, so the class can submit the rest.
+  * @param  hhcd HCD handle
+  * @param  ch_num Channel number.
+  * @param  acked Set to the number of bytes the device acknowledged
+  * @retval HAL_BUSY while the channel is still running (the core may still be
+  *         retrying), HAL_OK once it has halted and *acked is valid
+  */
+HAL_StatusTypeDef HAL_HCD_HC_GetOutProgress(HCD_HandleTypeDef *hhcd, uint8_t ch_num, uint32_t *acked)
+{
+  uint32_t USBx_BASE = (uint32_t)hhcd->Instance;
+  HCD_HCTypeDef *hc = &hhcd->hc[ch_num];
+  uint32_t num_packets;
+  uint32_t remaining_packets;
+  uint32_t bytes;
+
+  if ((USBx_HC((uint32_t)ch_num)->HCCHAR & USB_OTG_HCCHAR_CHENA) != 0U)
+  {
+    return HAL_BUSY;
+  }
+
+  /* As USB_HC_StartXfer() counted them */
+  if (hc->xfer_len > 0U)
+  {
+    num_packets = (hc->xfer_len + hc->max_packet - 1U) / hc->max_packet;
+  }
+  else
+  {
+    num_packets = 1U;
+  }
+
+  remaining_packets = (USBx_HC((uint32_t)ch_num)->HCTSIZ & USB_OTG_HCTSIZ_PKTCNT) >> USB_OTG_HCTSIZ_PKTCNT_Pos;
+  if (remaining_packets > num_packets)
+  {
+    remaining_packets = num_packets;
+  }
+
+  bytes = (num_packets - remaining_packets) * hc->max_packet;
+  *acked = (bytes < hc->xfer_len) ? bytes : hc->xfer_len;
+
+  hc->toggle_out = HCD_HC_NextToggle(hhcd, (uint32_t)ch_num);
+
+  return HAL_OK;
+}
+
+/**
   * @brief  Return the Host Channel state.
   * @param  hhcd HCD handle
   * @param  chnum Channel number.
@@ -1321,10 +1380,9 @@ static void HCD_HC_IN_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum)
 
     if (hhcd->Init.dma_enable == 1U)
     {
-      if (((hhcd->hc[ch_num].XferSize / hhcd->hc[ch_num].max_packet) & 1U) != 0U)
-      {
-        hhcd->hc[ch_num].toggle_in ^= 1U;
-      }
+      /* MetaModule: ST toggles here if the number of packets requested is odd,
+         which is wrong when the device ends the transfer early with a short packet */
+      hhcd->hc[ch_num].toggle_in = HCD_HC_NextToggle(hhcd, ch_num);
     }
     else
     {
@@ -1449,7 +1507,6 @@ static void HCD_HC_OUT_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum)
   uint32_t USBx_BASE = (uint32_t)USBx;
   uint32_t ch_num = (uint32_t)chnum;
   uint32_t tmpreg;
-  uint32_t num_packets;
 
   if ((USBx_HC(ch_num)->HCINT & USB_OTG_HCINT_AHBERR) == USB_OTG_HCINT_AHBERR)
   {
@@ -1564,14 +1621,10 @@ static void HCD_HC_OUT_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum)
           hhcd->hc[ch_num].toggle_out ^= 1U;
         }
 
-        if ((hhcd->Init.dma_enable == 1U) && (hhcd->hc[ch_num].xfer_len > 0U))
+        if (hhcd->Init.dma_enable == 1U)
         {
-          num_packets = (hhcd->hc[ch_num].xfer_len + hhcd->hc[ch_num].max_packet - 1U) / hhcd->hc[ch_num].max_packet;
-
-          if ((num_packets & 1U) != 0U)
-          {
-            hhcd->hc[ch_num].toggle_out ^= 1U;
-          }
+          /* MetaModule: ST counted the packets of xfer_len, missing a zero-length packet */
+          hhcd->hc[ch_num].toggle_out = HCD_HC_NextToggle(hhcd, ch_num);
         }
       }
     }
@@ -1624,6 +1677,24 @@ static void HCD_HC_OUT_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum)
   {
     /* ... */
   }
+}
+
+/**
+  * @brief  MetaModule: the data toggle for the next transfer on a channel, in DMA mode.
+  *         The core sends or receives all the packets of a transfer by itself, so the
+  *         HAL can't count them. HCTSIZ.DPID holds the PID the core would use for the
+  *         next packet, which covers short and zero-length packets too (Linux's dwc2
+  *         driver does the same).
+  * @param  hhcd HCD handle
+  * @param  ch_num Channel number
+  * @retval 0 for DATA0, 1 for DATA1
+  */
+static uint8_t HCD_HC_NextToggle(HCD_HandleTypeDef *hhcd, uint32_t ch_num)
+{
+  uint32_t USBx_BASE = (uint32_t)hhcd->Instance;
+  uint32_t dpid = (USBx_HC(ch_num)->HCTSIZ & USB_OTG_HCTSIZ_DPID) >> USB_OTG_HCTSIZ_DPID_Pos;
+
+  return (dpid == HC_PID_DATA1) ? 1U : 0U;
 }
 
 /**
