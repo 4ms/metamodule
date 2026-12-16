@@ -16,8 +16,12 @@ It works whatever the board is running now (see docs/firmware-prox.md):
        computer.
 
 The console can stay open in a terminal (e.g. minicom): if another program has it open, this only writes to it (it
-types keys at U-Boot on a schedule, without reading the replies), and the output shows in that terminal. With the
-console free, this reads it, waits for each step, and reports errors.
+types keys at U-Boot on a schedule, without reading the replies), and the output shows in that terminal. Then:
+  tftp: an error shows in that terminal (U-Boot doesn't run the image).
+  jtag: U-Boot's crc32 stores the CRC in DDR, after the image, and this reads it over JTAG: a corrupt image stops
+    here, before U-Boot runs it.
+  ums: this sees the volume mount and eject here. A fatload error shows in that terminal (U-Boot doesn't run it).
+With the console free, this reads it, waits for each step, and reports errors.
 
 Only the Python standard library (macOS/Linux).
 """
@@ -51,7 +55,7 @@ UBOOT_PROMPT = rb'u-boot=> ?$'
 # Without reading the console: U-Boot's autoboot countdown starts a few seconds after the reset. Keys typed before
 # then wait in the UART's FIFO; U-Boot stops on the first one and the rest land on its command line (cleared with
 # Ctrl-C before the command).
-BLIND_KEYS_SECS = 10.0
+BLIND_KEYS_SECS = 3.0
 
 
 def find_console(port):
@@ -217,9 +221,14 @@ def run_uboot(con, cmd, secs=10):
 def load_jtag(con, host, port, path, addr, speed_khz):
     """Writes the file to DDR through the halted A53 (OpenOCD's load_image), then checks it with U-Boot's crc32"""
     data = open(path, 'rb').read()
+    addr = int(addr, 0)
     # The caches off first, so the writes reach DDR and U-Boot's later flush doesn't overwrite them
-    if run_uboot(con, 'dcache off; icache off') is None:
-        sys.exit('No U-Boot prompt after dcache off')
+    if con.read:
+        if run_uboot(con, 'dcache off; icache off') is None:
+            sys.exit('No U-Boot prompt after dcache off')
+    else:
+        con.write(b'dcache off; icache off\r')
+        time.sleep(0.5)
 
     ocd = OpenOcd(host, port)
     targets = ocd.cmd('target names').split()
@@ -232,6 +241,11 @@ def load_jtag(con, host, port, path, addr, speed_khz):
     ocd.cmd('halt')
     print(f'Loading {path} ({len(data)} bytes) over JTAG at {speed_khz} kHz')
     reply = ocd.cmd(f'load_image {os.path.abspath(path)} {addr} bin', timeout=600)
+    want = zlib.crc32(data)
+    # (Without the console: where U-Boot's crc32 stores its result, first set to something else)
+    crc_addr = (addr + len(data) + 0xFFF) & ~0xFFF
+    if not con.read:
+        ocd.cmd(f'{a53} write_memory {crc_addr:#x} 32 {{{~want & 0xFFFFFFFF:#x}}}')
     ocd.cmd('resume')
     if old_speed:
         ocd.cmd(f'adapter speed {old_speed.group(1)}')
@@ -240,12 +254,40 @@ def load_jtag(con, host, port, path, addr, speed_khz):
         sys.exit(f'OpenOCD\'s load_image failed: {reply.strip()}')
     print(f'Loaded in {float(m.group(2)):.1f}s')
 
-    out = run_uboot(con, f'crc32 {addr} {len(data):#x}', 30)
-    m = re.search(r'==> ([0-9a-f]{8})', out or '')
-    want = f'{zlib.crc32(data):08x}'
-    if not m or m.group(1) != want:
-        sys.exit(f'The image in DDR is corrupt: crc32 {m.group(1) if m else "?"}, should be {want}')
-    print(f'CRC OK ({want})')
+    if con.read:
+        out = run_uboot(con, f'crc32 {addr:#x} {len(data):#x}', 30)
+        m = re.search(r'==> ([0-9a-f]{8})', out or '')
+        got = int(m.group(1), 16) if m else None
+    else:
+        con.write(f'crc32 {addr:#x} {len(data):#x} {crc_addr:#x}\r'.encode())
+        got = read_stored_crc(ocd, a53, crc_addr, want, ~want & 0xFFFFFFFF, 60)
+    if got != want:
+        sys.exit(f'The image in DDR is corrupt: crc32 {f"{got:08x}" if got is not None else "?"}, '
+                 f'should be {want:08x}')
+    print(f'CRC OK ({want:08x})')
+
+
+def read_stored_crc(ocd, a53, crc_addr, want, unset, secs):
+    """Reads the CRC that U-Boot's crc32 stores in DDR over JTAG, once it's there (it changes from unset): None if it
+    isn't in time. (U-Boot stores it big-endian: either byte order is taken.)"""
+    end = time.time() + secs
+    while time.time() < end:
+        time.sleep(0.5)
+        ocd.cmd('halt')
+        reply = ocd.cmd(f'{a53} read_memory {crc_addr:#x} 8 4')
+        ocd.cmd('resume')
+        try:
+            b = bytes(int(x, 0) for x in reply.split())
+        except ValueError:
+            continue
+        if len(b) != 4:
+            continue
+        values = (int.from_bytes(b, 'big'), int.from_bytes(b, 'little'))
+        if want in values:
+            return want
+        if unset not in values:
+            return values[0]
+    return None
 
 
 def load_ums(con, path, addr, volume):
@@ -264,12 +306,17 @@ def load_ums(con, path, addr, volume):
     subprocess.run(['cp', '-X', path, os.path.join(volume, name)], check=True)
     subprocess.run(['diskutil', 'eject', volume], check=True, capture_output=True)
     con.write(b'\x03')
+    load_cmd = f'fatload mmc 2:1 {addr} {name}'
+    if not con.read:
+        time.sleep(0.5)
+        return load_cmd
     if con.wait_for([UBOOT_PROMPT], 10) is None:
         sys.exit('No U-Boot prompt after ums')
-    out = run_uboot(con, f'fatload mmc 2:1 {addr} {name}', 30)
+    out = run_uboot(con, load_cmd, 30)
     if not out or 'bytes read' not in out:
         sys.exit(f'fatload failed: {(out or "").strip()}')
     print(next(line.strip() for line in out.splitlines() if 'bytes read' in line))
+    return None
 
 
 def main():
@@ -293,13 +340,13 @@ def main():
     host, ocd_port = args.openocd.rsplit(':', 1)
     uboot_cmd = f'tftp {args.addr} {args.file} && dcache off && icache off && go {args.addr}'
 
-    if not reading and args.load != 'tftp':
-        sys.exit(f'{port} is open in {", ".join(users)}: --load {args.load} needs to read it, so close that first')
     if args.load != 'tftp' and not os.path.isfile(args.file):
         sys.exit(f'No such file: {args.file}')
 
     if not reading:
         print(f'{port} is open in {", ".join(users)}: watch it there (this only types at U-Boot)')
+        if args.monitor:
+            print('(So no --monitor: the console is in that program)')
         if not args.no_reset:
             reset_board(host, int(ocd_port))
             end = time.time() + BLIND_KEYS_SECS
@@ -308,6 +355,12 @@ def main():
                 time.sleep(0.1)
         con.write(b'\x03')
         time.sleep(0.2)
+        go_cmd = f'dcache off && icache off && go {args.addr}'
+        if args.load == 'jtag':
+            load_jtag(con, host, int(ocd_port), args.file, args.addr, args.jtag_speed)
+            uboot_cmd = go_cmd
+        elif args.load == 'ums':
+            uboot_cmd = f'{load_ums(con, args.file, args.addr, args.ums_volume)} && {go_cmd}'
         con.write(uboot_cmd.encode() + b'\r')
         print(f'Sent: {uboot_cmd}')
         return 0
