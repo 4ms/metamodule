@@ -32,11 +32,15 @@ inline void init_board_pads() {
 	output(ScreenLedEnable, false); // backlight off
 	output(CodecReset, false);		// codec held in reset until its driver starts it
 
-	// Open-drain interrupts (active low), encoders and buttons (to ground), headphone sense, gate inputs: pull-ups
+	// Open-drain interrupts (active low), encoders and buttons (to ground), headphone sense: pull-ups
 	for (auto def : {GpioInt0, GpioInt1, GpioInt2, GpioInt3, JackBoardInt, FusbInt})
 		input(def, PinPull::Up);
-	for (auto def : {CtlEncA, CtlEncB, CtlEncBut, NavEncA, NavEncB, NavEncBut, BackBut, GateIn1, GateIn2, HpSense})
+	for (auto def : {CtlEncA, CtlEncB, CtlEncBut, NavEncA, NavEncB, NavEncBut, BackBut, HpSense})
 		input(def, PinPull::Up);
+
+	// Gate inputs: the jacks drive them, with 100k pull-downs (a pull-up here would win, and read high unpatched)
+	for (auto def : {GateIn1, GateIn2})
+		input(def, PinPull::None);
 
 	// The ESP32's enable and boot pins: released (p1 pulls them up: the ESP32 runs its firmware), and its GPIOs
 	for (auto def : {EspEnable, EspBoot, EspGpio8, EspGpio10, EspGpio11})

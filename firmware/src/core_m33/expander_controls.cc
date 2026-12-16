@@ -19,9 +19,10 @@ void ExpanderControls::start() {
 	for (auto &bus : buses) {
 		for (auto exp : bus.exps) {
 			if (!bus.i2c.probe(Controls::Expanders[exp].chip.addr << 1))
-				printf("M33: control expander %s (0x%02x) not found\n",
+				printf("Controls: control expander %s (0x%02x) not found (I2C error %lu)\n",
 					   ExpanderNames[exp],
-					   Controls::Expanders[exp].chip.addr);
+					   Controls::Expanders[exp].chip.addr,
+					   (unsigned long)bus.i2c.get_error());
 		}
 		// The probes are blocking: from here on, update() uses the interrupt-driven reads
 		bus.i2c.enable_IT(bus.conf.priority1, bus.conf.priority2);
@@ -36,6 +37,13 @@ void ExpanderControls::update() {
 	if (++frame_ctr < TickFrames)
 		return;
 	frame_ctr = 0;
+
+	tick();
+}
+
+void ExpanderControls::tick() {
+	if (!started)
+		return;
 
 	for (auto &bus : buses)
 		step(bus);
@@ -86,7 +94,7 @@ void ExpanderControls::process() {
 		if (!bus.stopped.load(std::memory_order_acquire))
 			continue;
 
-		printf("M33: control expanders %s/%s: I2C errors, resetting the bus\n",
+		printf("Controls: control expanders %s/%s: I2C errors, resetting the bus\n",
 			   ExpanderNames[bus.exps[0]],
 			   ExpanderNames[bus.exps[1]]);
 		bus.i2c.clear_bus(bus.conf);

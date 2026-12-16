@@ -37,6 +37,11 @@ void PanelControls::start() {
 	HWSemaphore<ParamsBuf1Lock>::enable_channel_ISR();
 	HWSemaphore<ParamsBuf2Lock>::enable_channel_ISR();
 	HWSemaphoreGlobalBase::enable_all_handlers(1, 0);
+
+#ifndef PROX_EVK
+	// (At the HSEM interrupt's priority: its fill_param_block() reads the controls)
+	inputs.start(1, 0);
+#endif
 }
 
 void PanelControls::start_midi(MidiHost &midi_host, UsbMidiDevice &midi_device) {
@@ -60,9 +65,17 @@ void PanelControls::fill_param_block() {
 	auto &block = param_blocks[block_num];
 
 	update_metaparams(block.metaparams);
+#ifndef PROX_EVK
+	inputs.update_metaparams(block.metaparams);
+	auto gate_ins = inputs.gate_ins();
+#endif
 
-	for (auto &params : block.params)
+	for (auto &params : block.params) {
+#ifndef PROX_EVK
+		params.gate_ins = gate_ins;
+#endif
 		process_midi_frame(params, block.metaparams);
+	}
 }
 
 void PanelControls::update_metaparams(MetaParams &metaparams) {
@@ -140,8 +153,12 @@ void PanelControls::route_usb_midi_rx(std::span<uint8_t> rxbuffer) {
 	}
 }
 
-// Bring-up: reports the USB MIDI connection and traffic on the console
+// Bring-up: reports the USB MIDI connection and traffic on the console (and on p1, the panel's controls)
 void PanelControls::process() {
+#ifndef PROX_EVK
+	inputs.process();
+#endif
+
 	if (midi_device && midi_device->is_connected() != printed_device_connected) {
 		printed_device_connected = midi_device->is_connected();
 		printf("M7: USB MIDI (as a device) %s\n", printed_device_connected ? "connected" : "disconnected");

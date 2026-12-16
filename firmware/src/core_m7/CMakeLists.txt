@@ -50,6 +50,8 @@ add_executable(
   write.cc
   console.cc
   panel_controls.cc
+  panel_inputs.cc
+  ${FWDIR}/src/core_m33/expander_controls.cc
   ${MDRIVLIB}/target/imx8mn_cm7/boot/startup_cm7.cc
   ${MDRIVLIB}/target/imx8mn_cm7/drivers/interrupt_handler.cc
   ${MDRIVLIB}/target/imx8mn_cm7/drivers/hal_tick.cc

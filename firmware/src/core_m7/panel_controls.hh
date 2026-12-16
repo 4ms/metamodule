@@ -1,5 +1,6 @@
 #pragma once
 #include "core_m4/midi_controls.hh"
+#include "panel_inputs.hh"
 #include "midi/midi_message.hh"
 #include "param_block.hh"
 #include "usb/midi_host.hh"
@@ -16,8 +17,8 @@ namespace MetaModule
 // prox's version of MP2's PanelControls (core_m33/panel_controls.hh), which is MP1's Controls (core_m4/controls.hh):
 // writes the controls into the param blocks that the A53s' audio stream reads (and passes on to the GUI).
 //
-// So far, only what doesn't need the panel's controls: USB MIDI to and from the patch (MP1's Controls::parse_midi()),
-// and the USB connection status. TODO: the encoders, buttons, gate ins and jack sense, as MP2's.
+// So far: USB MIDI to and from the patch (MP1's Controls::parse_midi()), the USB connection status, and on p1 the
+// panel's encoders, buttons and gate ins (panel_inputs.hh). TODO: jack sense, the headphone amp, DIN MIDI, as MP2's.
 //
 // When the A53s release a param block's semaphore (they're done with that block: the HSEM unlock interrupt), we fill
 // it. MP2 fills it a frame per audio frame, from an interrupt on the SAI's frame clock, so the controls are sampled
@@ -51,6 +52,10 @@ private:
 
 	DoubleBufParamBlock &param_blocks;
 	std::atomic<UsbConnection> usb_connection = UsbConnection::None;
+
+#ifndef PROX_EVK
+	PanelInputs inputs;
+#endif
 
 	MidiHost *midi_host = nullptr;
 	UsbMidiDevice *midi_device = nullptr;

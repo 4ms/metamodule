@@ -2,7 +2,7 @@
 #include "conf/control_expander_conf.hh"
 #include "conf/i2c_conf.hh"
 #include "drivers/i2c.hh"
-#include "drivers/rotary.hh"
+#include "drivers/rotary_fsm.hh"
 #include "util/debouncer.hh"
 #include <array>
 #include <atomic>
@@ -14,9 +14,10 @@ namespace MetaModule
 // two on each of I2C2 and I2C3.
 //
 // update() runs from the frame interrupt (PanelControls::update()). Every TickFrames frames it
-// starts an interrupt-driven read of the next expander on each bus, and decodes the read it started
-// last time. So each expander is read at about 1kHz, and the main loop being busy (e.g. a patch
-// scan) doesn't drop encoder steps.
+// calls tick(), which starts an interrupt-driven read of the next expander on each bus, and decodes
+// the read it started last time. So each expander is read at about 1kHz, and the main loop being
+// busy (e.g. a patch scan) doesn't drop encoder steps. (prox has no frame interrupt on its M7: it
+// calls tick() from a 2kHz timer.)
 //
 // The buttons and encoder pushes are active low (the TCA9555's internal pull-ups), and debounced.
 // A bus that keeps failing, or a read that never finishes, stops that bus until process() (main loop)
@@ -32,6 +33,9 @@ public:
 
 	// Frame interrupt
 	void update();
+
+	// Every TickFrames frames (or from a timer, at 48kHz / TickFrames)
+	void tick();
 
 	// Main loop: resets a bus that stopped
 	void process();

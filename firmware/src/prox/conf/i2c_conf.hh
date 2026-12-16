@@ -48,6 +48,8 @@ const mdrivlib::I2CConfig codec_jack_i2c_conf = {
 	.speed_hz = 100'000,
 	.priority1 = 2,
 	.priority2 = 1,
+	.SCL_gpio = {mdrivlib::GPIO::_5, mdrivlib::PinNum::_12, {IOMUXC_ECSPI2_MISO_GPIO5_IO12}},
+	.SDA_gpio = {mdrivlib::GPIO::_5, mdrivlib::PinNum::_13, {IOMUXC_ECSPI2_SS0_GPIO5_IO13}},
 };
 
 // I2C2 (through a PCA9306 to 3.3V): control expanders U1210 (0x21) and U1211 (0x22).
@@ -60,6 +62,8 @@ const mdrivlib::I2CConfig controls_a_i2c_conf = {
 	.speed_hz = 400'000,
 	.priority1 = 2,
 	.priority2 = 2,
+	.SCL_gpio = {mdrivlib::GPIO::_5, mdrivlib::PinNum::_16, {IOMUXC_I2C2_SCL_GPIO5_IO16}},
+	.SDA_gpio = {mdrivlib::GPIO::_5, mdrivlib::PinNum::_17, {IOMUXC_I2C2_SDA_GPIO5_IO17}},
 };
 
 // I2C3 (through a PCA9306 to 3.3V): control expanders U1213 (0x23) and U1209 (0x24), and (by the adapter's JP1/JP2,
@@ -71,6 +75,8 @@ const mdrivlib::I2CConfig controls_b_i2c_conf = {
 	.speed_hz = 400'000,
 	.priority1 = 2,
 	.priority2 = 2,
+	.SCL_gpio = {mdrivlib::GPIO::_5, mdrivlib::PinNum::_18, {IOMUXC_I2C3_SCL_GPIO5_IO18}},
+	.SDA_gpio = {mdrivlib::GPIO::_5, mdrivlib::PinNum::_19, {IOMUXC_I2C3_SDA_GPIO5_IO19}},
 };
 #endif
 
