@@ -1,4 +1,5 @@
 #pragma once
+#include "conf/p1_pins.hh"
 #include "drivers/display_timing.hh"
 
 namespace MetaModule
@@ -14,5 +15,9 @@ inline constexpr unsigned DsiLanes = 4;
 // The pro's panel: ER-TFT050-10 (ILI9881C, 720x1280, 4-lane MIPI DSI), the same on prox.
 // TODO(p1): its timing, and its DCS init sequence (MP2: core_a35's panel init)
 inline constexpr unsigned DsiLanes = 4;
+
+// SCREEN_RESET (low = reset) and SCREEN_LED_ENABLE (high = backlight on)
+inline constexpr mdrivlib::PinDef ScreenResetPin = P1Pins::ScreenReset;
+inline constexpr mdrivlib::PinDef ScreenBacklightPin = P1Pins::ScreenLedEnable;
 #endif
 } // namespace MetaModule

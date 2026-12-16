@@ -1,10 +1,10 @@
 #pragma once
-#include "drivers/pin.hh"
+#include "conf/p1_pins.hh"
 
 namespace MetaModule::Headphone
 {
-// TODO(p1): HP_SENSE (input, needs the pull-up; high = headphones plugged in) and HP_SHUTDOWN (low = amp on).
-// Not on the EVK.
-constexpr mdrivlib::PinDef SensePin{};
-constexpr mdrivlib::PinDef ShutdownPin{};
+// HP_SENSE: input, needs the pad's pull-up; high = headphones plugged in
+constexpr mdrivlib::PinDef SensePin = P1Pins::HpSense;
+// HP_SHUTDOWN: low = amp on
+constexpr mdrivlib::PinDef ShutdownPin = P1Pins::HpShutdown;
 } // namespace MetaModule::Headphone

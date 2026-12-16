@@ -1,6 +1,6 @@
 #pragma once
 #include "drivers/gpio_expander.hh"
-#include "drivers/pin.hh"
+#include "conf/p1_pins.hh"
 
 namespace MetaModule::JackSense
 {
@@ -10,6 +10,6 @@ const mdrivlib::GPIO_expander_conf gpio_expander_conf = {
 	.config = mdrivlib::GPIO_expander_conf::AllInputs(),
 };
 
-// TODO(p1): JACKBRD_INT
-constexpr mdrivlib::PinDef IntPin{};
+// JACKBRD_INT (open drain, active low: needs the pad's pull-up)
+constexpr mdrivlib::PinDef IntPin = P1Pins::JackBoardInt;
 } // namespace MetaModule::JackSense

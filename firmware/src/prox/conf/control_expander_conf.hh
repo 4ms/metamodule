@@ -1,6 +1,7 @@
 #pragma once
 #include "drivers/gpio_expander.hh"
 #include "drivers/pin.hh"
+#include "conf/p1_pins.hh"
 #include <array>
 #include <cstdint>
 
@@ -19,35 +20,35 @@ namespace MetaModule::Controls
 struct ExpanderConf {
 	mdrivlib::GPIO_expander_conf chip;
 	enum class Bus { ControlsA, ControlsB } bus; // controls_a_i2c_conf (I2C2), controls_b_i2c_conf (I2C3)
-	mdrivlib::PinDef int_pin; // active-low, open drain (TCA9555 INT). TODO(p1): the i.MX8MN pins
+	mdrivlib::PinDef int_pin; // active-low, open drain (TCA9555 INT): needs the pad's pull-up
 };
 
 // U1210 on I2C2 (A0=1, A1=0, A2=0)
 constexpr ExpanderConf ExpA = {
 	.chip = {.addr = 0x21, .config = mdrivlib::GPIO_expander_conf::AllInputs()},
 	.bus = ExpanderConf::Bus::ControlsA,
-	.int_pin = {} /* TODO(p1): the pro's PB2 */,
+	.int_pin = P1Pins::GpioInt2,
 };
 
 // U1211 on I2C2 (A0=0, A1=1, A2=0)
 constexpr ExpanderConf ExpB = {
 	.chip = {.addr = 0x22, .config = mdrivlib::GPIO_expander_conf::AllInputs()},
 	.bus = ExpanderConf::Bus::ControlsA,
-	.int_pin = {} /* TODO(p1): the pro's PB11 */,
+	.int_pin = P1Pins::GpioInt1,
 };
 
 // U1213 on I2C3 (A0=1, A1=1, A2=0)
 constexpr ExpanderConf ExpC = {
 	.chip = {.addr = 0x23, .config = mdrivlib::GPIO_expander_conf::AllInputs()},
 	.bus = ExpanderConf::Bus::ControlsB,
-	.int_pin = {} /* TODO(p1): the pro's PG7 */,
+	.int_pin = P1Pins::GpioInt0,
 };
 
 // U1209 on I2C3 (A0=0, A1=0, A2=1)
 constexpr ExpanderConf ExpD = {
 	.chip = {.addr = 0x24, .config = mdrivlib::GPIO_expander_conf::AllInputs()},
 	.bus = ExpanderConf::Bus::ControlsB,
-	.int_pin = {} /* TODO(p1): the pro's PC12 */,
+	.int_pin = P1Pins::GpioInt3,
 };
 
 constexpr std::array Expanders{ExpA, ExpB, ExpC, ExpD};
@@ -118,24 +119,24 @@ constexpr std::array<ExpBit, 16> Buttons{{
 }};
 // clang-format on
 
-// Controls wired directly to GPIOs. TODO(p1): their i.MX8MN pins
+// Controls wired directly to GPIOs (conf/p1_pins.hh). p1 has no pull-ups on them: use the pads' (PinPull::Up).
 namespace Direct
 {
 // "Control" encoder ENC103 (/CTLENC_*)
-constexpr mdrivlib::PinDef CtlEncA{} /* TODO(p1): the pro's PC3 */;
-constexpr mdrivlib::PinDef CtlEncB{} /* TODO(p1): the pro's PC9 */;
-constexpr mdrivlib::PinDef CtlEncBut{} /* TODO(p1): the pro's PH10 */;
+constexpr mdrivlib::PinDef CtlEncA = P1Pins::CtlEncA;
+constexpr mdrivlib::PinDef CtlEncB = P1Pins::CtlEncB;
+constexpr mdrivlib::PinDef CtlEncBut = P1Pins::CtlEncBut;
 
 // Navigation encoder ENC102 (/NAVENC_*): the GUI's rotary (MP1's rotary)
-constexpr mdrivlib::PinDef NavEncA{} /* TODO(p1): the pro's PC6 */;
-constexpr mdrivlib::PinDef NavEncB{} /* TODO(p1): the pro's PA10 */;
-constexpr mdrivlib::PinDef NavEncBut{} /* TODO(p1): the pro's PA5 */;
+constexpr mdrivlib::PinDef NavEncA = P1Pins::NavEncA;
+constexpr mdrivlib::PinDef NavEncB = P1Pins::NavEncB;
+constexpr mdrivlib::PinDef NavEncBut = P1Pins::NavEncBut;
 
-constexpr mdrivlib::PinDef BackBut{} /* TODO(p1): the pro's PA9 */;
+constexpr mdrivlib::PinDef BackBut = P1Pins::BackBut;
 
 // Gate inputs (also sensed by the jack-sense expander)
-constexpr mdrivlib::PinDef GateIn1{} /* TODO(p1): the pro's PF0 */;
-constexpr mdrivlib::PinDef GateIn2{} /* TODO(p1): the pro's PC10 */;
+constexpr mdrivlib::PinDef GateIn1 = P1Pins::GateIn1;
+constexpr mdrivlib::PinDef GateIn2 = P1Pins::GateIn2;
 } // namespace Direct
 
 } // namespace MetaModule::Controls

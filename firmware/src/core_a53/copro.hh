@@ -10,6 +10,7 @@
 #include "fsl_clock.h"
 #include "ld.h"
 #include "static_buffers.hh"
+#include <array>
 #include <cstdio>
 
 extern "C" const uint8_t m7_firmware[];		// m7_firmware.S
@@ -36,6 +37,31 @@ inline void init_m7_clocks() {
 	CLOCK_EnableClock(kCLOCK_Uart4);
 
 	CLOCK_EnableClock(kCLOCK_Mu);
+}
+
+// NXP's TF-A (the EVK's, on the SOM's eMMC) also changes the RDC's peripheral permissions when it starts the M7: it
+// gives SAI3 to the M7 only (for NXP's audio examples), which p1's codec is on, so the A53s' first access to it is a
+// bus error. These put them back as they were (the A53s may write the RDC), and report what TF-A changed.
+using RdcPermissions = std::array<uint32_t, sizeof(RDC_Type::PDAP) / sizeof(RDC_Type::PDAP[0])>;
+
+inline RdcPermissions read_rdc_permissions() {
+	RdcPermissions perms;
+	for (unsigned i = 0; i < perms.size(); i++)
+		perms[i] = RDC->PDAP[i];
+	return perms;
+}
+
+inline void restore_rdc_permissions(const RdcPermissions &before) {
+	for (unsigned i = 0; i < before.size(); i++) {
+		auto now = RDC->PDAP[i];
+		if (now != before[i]) {
+			printf("M7: TF-A changed peripheral %u's RDC permissions (%08x, was %08x): restoring them\n",
+				   i,
+				   unsigned(now),
+				   unsigned(before[i]));
+			RDC->PDAP[i] = before[i];
+		}
+	}
 }
 
 // Loads the M7 firmware (embedded in ours) to its region in DDR and starts it, after setting up what it shares with
@@ -75,7 +101,9 @@ inline bool start_m7() {
 
 	auto size = size_t(m7_firmware_end - m7_firmware);
 	printf("M7: loading %zu bytes to 0x%08x and starting\n", size, unsigned(M7_REGION));
+	auto rdc_permissions = read_rdc_permissions();
 	CoproController::load_and_start_ddr({m7_firmware, size}, M7_REGION);
+	restore_rdc_permissions(rdc_permissions);
 
 	auto &hw = mdrivlib::IntercoreHW::get();
 	auto crumbs = reinterpret_cast<uintptr_t>(&hw.m7_breadcrumbs[0]);
