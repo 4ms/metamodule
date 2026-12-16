@@ -310,6 +310,12 @@ uint32_t USBH_LL_GetLastXferSize(USBH_HandleTypeDef *phost, uint8_t pipe) {
 	return HAL_HCD_HC_GetXferCount((HCD_HandleTypeDef *)phost->pData, pipe);
 }
 
+USBH_StatusTypeDef USBH_LL_GetOutProgress(USBH_HandleTypeDef *phost, uint8_t pipe, uint32_t *acked) {
+	if (HAL_HCD_HC_GetOutProgress((HCD_HandleTypeDef *)phost->pData, pipe, acked) == HAL_OK)
+		return USBH_OK;
+	return USBH_BUSY;
+}
+
 /**
  * @brief  Opens a pipe of the Low Level Driver.
  * @param  phost: Host handle

@@ -1375,7 +1375,12 @@ HAL_StatusTypeDef USB_HostInit(USB_OTG_GlobalTypeDef *USBx, USB_OTG_CfgTypeDef c
 		/* set Rx FIFO size */
 		USBx->GRXFSIZ = 0x200U;
 		USBx->DIEPTXF0_HNPTXFSIZ = (uint32_t)(((0x100U << 16) & USB_OTG_NPTXFD) | 0x200U);
-		USBx->HPTXFSIZ = (uint32_t)(((0xE0U << 16) & USB_OTG_HPTXFSIZ_PTXFD) | 0x300U);
+		// MetaModule: the MP15 core has 952 words of FIFO RAM (GHWCFG3.DFIFODEPTH = 0x3B8).
+		// In DMA mode, the words above that (GDFIFOCFG.EPINFOBASE = 0x3B8) hold the
+		// channels' DMA addresses, so the FIFOs must end at 0x3B8. The hftrx/H7 sizes
+		// (periodic TX 0xE0 deep) ended at 0x3E0, and periodic OUT data would have
+		// overwritten DMA addresses.
+		USBx->HPTXFSIZ = (uint32_t)(((0xB8U << 16) & USB_OTG_HPTXFSIZ_PTXFD) | 0x300U);
 	} else {
 		/* set Rx FIFO size */
 		USBx->GRXFSIZ = 0x80U;
@@ -1645,14 +1650,18 @@ HAL_StatusTypeDef USB_HC_StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_HCTypeDe
 	uint16_t num_packets;
 	uint16_t max_hc_pkt_count = 256U;
 
+	// MetaModule: in DMA mode the core retries a NAKed control or bulk packet by
+	// itself (issuing PING at high speed), at any device speed, so these interrupts
+	// are masked for every device, not only high-speed ones. Left unmasked, the
+	// HCD halts an OUT channel on NAK and the class resends the whole buffer, which
+	// repeats the packets already sent in a multi-packet transfer (Linux's dwc2
+	// driver doesn't enable NAK in buffer DMA mode either).
+	if ((dma == 1U) && ((hc->ep_type == EP_TYPE_CTRL) || (hc->ep_type == EP_TYPE_BULK))) {
+		USBx_HC((uint32_t)ch_num)->HCINTMSK &= ~(USB_OTG_HCINTMSK_NYET | USB_OTG_HCINTMSK_ACKM | USB_OTG_HCINTMSK_NAKM);
+	}
+
 	// Modification to H7 LL driver here:
 	if ((USB_Is_OTG_HS(USBx)) && (hc->speed == USBH_HS_SPEED)) {
-		/* in DMA mode host Core automatically issues ping  in case of NYET/NAK */
-		if ((dma == 1U) && ((hc->ep_type == EP_TYPE_CTRL) || (hc->ep_type == EP_TYPE_BULK))) {
-			USBx_HC((uint32_t)ch_num)->HCINTMSK &=
-				~(USB_OTG_HCINTMSK_NYET | USB_OTG_HCINTMSK_ACKM | USB_OTG_HCINTMSK_NAKM);
-		}
-
 		if ((dma == 0U) && (hc->do_ping == 1U)) {
 			(void)USB_DoPing(USBx, hc->ch_num);
 			return HAL_OK;
@@ -1688,7 +1697,7 @@ HAL_StatusTypeDef USB_HC_StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_HCTypeDe
 
 	if (dma != 0U) {
 		/* xfer_buff MUST be 32-bits aligned */
-		USBx_HC(ch_num)->HCDMA = (uint32_t)hc->xfer_buff;
+		USBx_HC(ch_num)->HCDMA = USB_DmaAddr((uint32_t)hc->xfer_buff);
 	}
 
 	is_oddframe = (((uint32_t)USBx_HOST->HFNUM & 0x01U) != 0U) ? 0U : 1U;
