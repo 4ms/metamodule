@@ -25,15 +25,16 @@ set(MCUX ${FWDIR}/lib/mcux-drivers)
 include(cmake/arch_imx8mna53.cmake)
 set_arch_flags()
 
-# Until the i.MX8MN is wired to the p1 board, prox runs on the 8MNANOLPD4-EVK (with a PCM3168 module on J1003).
-# Select its wiring with:
+# prox runs on p1 (the pro's board), with the 8MNANOLPD4-EVK's compute SOM on an adapter in place of the mp257
+# brainboard (firmware/imx8mn-bringup/ref/imx8mn-adaptor; pins: src/prox/conf/p1_pins.hh). Or on the EVK itself (with
+# a PCM3168 module on J1003):
 #   cmake --preset prox-evk
 option(PROX_EVK "Build for the 8MNANOLPD4-EVK instead of the pro p1 board" OFF)
 if(PROX_EVK)
   add_compile_definitions(PROX_EVK)
   message(STATUS "Building for the 8MNANOLPD4-EVK (not pro p1)")
 else()
-  message(WARNING "prox: the pro p1 board's i.MX8MN pins aren't assigned yet: building with the EVK's (see src/prox/conf/README.md)")
+  message(STATUS "Building for pro p1, with the i.MX8MN SOM adapter")
 endif()
 
 # Copy main.bin here after each build, for loading over TFTP (see docs/firmware-prox.md)
@@ -395,8 +396,18 @@ add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
 )
 
-# make jflash-imx: build, then reset the EVK and run main.bin over TFTP, whatever it's running (flashing/jflash-imx.py)
-if(TFTP_DIR)
+# make jflash-imx: build, then reset the board and run main.bin, whatever it's running (flashing/jflash-imx.py). On
+# the EVK over TFTP; on p1 (no Ethernet) over JTAG, through the OpenOCD that's running. The console is found
+# automatically on the EVK; for p1's (the adapter's J8), set IMX_CONSOLE.
+if(NOT PROX_EVK)
+  add_custom_target(
+    jflash-imx
+    DEPENDS main_a53.elf
+    COMMAND python3 flashing/jflash-imx.py --load jtag ${CMAKE_BINARY_DIR}/main.bin
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+    USES_TERMINAL
+  )
+elseif(TFTP_DIR)
   add_custom_target(
     jflash-imx
     DEPENDS main_a53.elf

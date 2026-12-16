@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Load and run main.bin on the i.MX8M Nano EVK, whatever it's running now (prox: docs/firmware-prox.md).
+"""Load and run main.bin on the i.MX8M Nano: the EVK, or p1 with the SOM adapter.
+
+It works whatever the board is running now (see docs/firmware-prox.md):
 
   1. Resets the board: a watchdog (WDOG1) reset, written over the JTAG's AHB access port by the OpenOCD that's running
      (its Tcl port), after parking the M7 (see M7_PARK). Without OpenOCD, press the EVK's reset button when asked.
   2. Stops U-Boot's autoboot, on the A53 console (UART2).
-  3. At U-Boot's prompt: tftp <addr> <file> && dcache off && icache off && go <addr>
-
-The image comes from your TFTP server (U-Boot's serverip): with TFTP_DIR set, the build copies main.bin there.
+  3. Loads the image at U-Boot's prompt, and runs it (dcache off && icache off && go <addr>). --load picks how:
+     tftp (the default): tftp <addr> <file>. The image comes from your TFTP server (U-Boot's serverip): with TFTP_DIR
+       set, the build copies main.bin there.
+     jtag: OpenOCD writes <file> (a local path) to DDR through the halted A53 (at --jtag-speed: about 1MB/s at 50MHz),
+       and U-Boot checks its CRC. For p1, which has no Ethernet.
+     ums: U-Boot shares the SOM's eMMC over USB (ums), this copies <file> to its FAT partition (mounted here as
+       --ums-volume), then U-Boot loads it from there (fatload). Needs the board's USB (p1: the USB-C jack) on this
+       computer.
 
 The console can stay open in a terminal (e.g. minicom): if another program has it open, this only writes to it (it
 types keys at U-Boot on a schedule, without reading the replies), and the output shows in that terminal. With the
@@ -24,6 +31,7 @@ import subprocess
 import sys
 import termios
 import time
+import zlib
 
 WDOG1_WCR = 0x30280000  # Writing 0: software reset (SRS) and WDOG_B asserted (WDA)
 LOAD_ADDR = 0x40480000  # _A53_IMAGE
@@ -77,7 +85,8 @@ class OpenOcd:
     def __init__(self, host, port):
         self.sock = socket.create_connection((host, port), timeout=5)
 
-    def cmd(self, c):
+    def cmd(self, c, timeout=5):
+        self.sock.settimeout(timeout)
         self.sock.sendall(c.encode() + b'\x1a')
         buf = b''
         while not buf.endswith(b'\x1a'):
@@ -196,9 +205,80 @@ class Console:
         return None
 
 
+def run_uboot(con, cmd, secs=10):
+    """Runs a U-Boot command and returns its output (None if the prompt doesn't come back in time)"""
+    start = len(con.buf)
+    con.write(cmd.encode() + b'\r')
+    if con.wait_for([UBOOT_PROMPT], secs) is None:
+        return None
+    return con.buf[start:].decode(errors='replace')
+
+
+def load_jtag(con, host, port, path, addr, speed_khz):
+    """Writes the file to DDR through the halted A53 (OpenOCD's load_image), then checks it with U-Boot's crc32"""
+    data = open(path, 'rb').read()
+    # The caches off first, so the writes reach DDR and U-Boot's later flush doesn't overwrite them
+    if run_uboot(con, 'dcache off; icache off') is None:
+        sys.exit('No U-Boot prompt after dcache off')
+
+    ocd = OpenOcd(host, port)
+    targets = ocd.cmd('target names').split()
+    a53 = next((t for t in targets if t.endswith('.a53.0')), None)
+    if not a53:
+        sys.exit(f'No A53 target in OpenOCD (targets: {targets})')
+    old_speed = re.search(r'(\d+)', ocd.cmd('adapter speed'))
+    ocd.cmd(f'adapter speed {speed_khz}')
+    ocd.cmd(f'targets {a53}')
+    ocd.cmd('halt')
+    print(f'Loading {path} ({len(data)} bytes) over JTAG at {speed_khz} kHz')
+    reply = ocd.cmd(f'load_image {os.path.abspath(path)} {addr} bin', timeout=600)
+    ocd.cmd('resume')
+    if old_speed:
+        ocd.cmd(f'adapter speed {old_speed.group(1)}')
+    m = re.search(r'downloaded (\d+) bytes in ([\d.]+)s', reply)
+    if not m or int(m.group(1)) != len(data):
+        sys.exit(f'OpenOCD\'s load_image failed: {reply.strip()}')
+    print(f'Loaded in {float(m.group(2)):.1f}s')
+
+    out = run_uboot(con, f'crc32 {addr} {len(data):#x}', 30)
+    m = re.search(r'==> ([0-9a-f]{8})', out or '')
+    want = f'{zlib.crc32(data):08x}'
+    if not m or m.group(1) != want:
+        sys.exit(f'The image in DDR is corrupt: crc32 {m.group(1) if m else "?"}, should be {want}')
+    print(f'CRC OK ({want})')
+
+
+def load_ums(con, path, addr, volume):
+    """Copies the file to the eMMC's FAT partition over USB (U-Boot's ums), then U-Boot loads it with fatload"""
+    name = os.path.basename(path)
+    if os.path.ismount(volume):
+        sys.exit(f'{volume} is already mounted: eject it first')
+    con.write(b'ums 0 mmc 2\r')
+    end = time.time() + 30
+    while not os.path.ismount(volume):
+        if time.time() > end:
+            con.write(b'\x03')
+            sys.exit(f'{volume} didn\'t mount within 30s: is the board\'s USB on this computer?')
+        time.sleep(0.25)
+    print(f'Copying {path} to {volume}')
+    subprocess.run(['cp', '-X', path, os.path.join(volume, name)], check=True)
+    subprocess.run(['diskutil', 'eject', volume], check=True, capture_output=True)
+    con.write(b'\x03')
+    if con.wait_for([UBOOT_PROMPT], 10) is None:
+        sys.exit('No U-Boot prompt after ums')
+    out = run_uboot(con, f'fatload mmc 2:1 {addr} {name}', 30)
+    if not out or 'bytes read' not in out:
+        sys.exit(f'fatload failed: {(out or "").strip()}')
+    print(next(line.strip() for line in out.splitlines() if 'bytes read' in line))
+
+
 def main():
     ap = argparse.ArgumentParser(description=(__doc__ or '').split('\n')[0])
-    ap.add_argument('file', nargs='?', default='main.bin', help='the image, as the TFTP server names it')
+    ap.add_argument('file', nargs='?', default='main.bin',
+                    help='the image: as the TFTP server names it (--load tftp), or a local path (jtag, ums)')
+    ap.add_argument('--load', choices=['tftp', 'jtag', 'ums'], default='tftp', help='how to load it (see above)')
+    ap.add_argument('--jtag-speed', type=int, default=50000, help='JTAG clock for --load jtag, in kHz')
+    ap.add_argument('--ums-volume', default='/Volumes/boot', help='where the eMMC\'s FAT partition mounts (ums)')
     ap.add_argument('--port', default=os.environ.get('IMX_CONSOLE'), help='the A53 console (default: auto)')
     ap.add_argument('--openocd', default='localhost:6666', help='OpenOCD\'s Tcl port (default localhost:6666)')
     ap.add_argument('--addr', default=f'{LOAD_ADDR:#x}', help='load and start address')
@@ -212,6 +292,11 @@ def main():
     con = Console(port, reading)
     host, ocd_port = args.openocd.rsplit(':', 1)
     uboot_cmd = f'tftp {args.addr} {args.file} && dcache off && icache off && go {args.addr}'
+
+    if not reading and args.load != 'tftp':
+        sys.exit(f'{port} is open in {", ".join(users)}: --load {args.load} needs to read it, so close that first')
+    if args.load != 'tftp' and not os.path.isfile(args.file):
+        sys.exit(f'No such file: {args.file}')
 
     if not reading:
         print(f'{port} is open in {", ".join(users)}: watch it there (this only types at U-Boot)')
@@ -238,6 +323,12 @@ def main():
         sys.exit('No U-Boot prompt')
     print('At U-Boot\'s prompt')
 
+    if args.load == 'jtag':
+        load_jtag(con, host, int(ocd_port), args.file, args.addr, args.jtag_speed)
+        uboot_cmd = f'dcache off && icache off && go {args.addr}'
+    elif args.load == 'ums':
+        load_ums(con, args.file, args.addr, args.ums_volume)
+        uboot_cmd = f'dcache off && icache off && go {args.addr}'
     con.write(uboot_cmd.encode() + b'\r')
 
     partial = ''
@@ -251,7 +342,7 @@ def main():
 
     i = con.wait_for([rb'## Starting application', UBOOT_PROMPT], 120, progress)
     if i != 0:
-        sys.exit('The TFTP load failed (see above)' if i == 1 else 'Timed out loading')
+        sys.exit('The load failed (see above)' if i == 1 else 'Timed out loading')
     print(f'Running {args.file}')
 
     if args.monitor:
