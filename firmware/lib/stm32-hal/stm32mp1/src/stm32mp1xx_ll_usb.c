@@ -1651,13 +1651,12 @@ HAL_StatusTypeDef USB_HC_StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_HCTypeDe
 	uint16_t max_hc_pkt_count = 256U;
 
 	// MetaModule: in DMA mode the core retries a NAKed control or bulk packet by
-	// itself (issuing PING at high speed), at any device speed, so these interrupts
-	// are masked for every device, not only high-speed ones. Left unmasked, the
-	// HCD halts an OUT channel on NAK and the class resends the whole buffer, which
-	// repeats the packets already sent in a multi-packet transfer (Linux's dwc2
-	// driver doesn't enable NAK in buffer DMA mode either).
+	// itself (issuing PING at high speed), at any device speed, and halts the channel
+	// by itself when the transfer completes or fails. Only the channel halted and AHB
+	// error interrupts are left, and HCD_HC_DMA_IRQHandler() takes the result from
+	// HCINT at the halt (Linux's dwc2 driver does the same in buffer DMA mode).
 	if ((dma == 1U) && ((hc->ep_type == EP_TYPE_CTRL) || (hc->ep_type == EP_TYPE_BULK))) {
-		USBx_HC((uint32_t)ch_num)->HCINTMSK &= ~(USB_OTG_HCINTMSK_NYET | USB_OTG_HCINTMSK_ACKM | USB_OTG_HCINTMSK_NAKM);
+		USBx_HC((uint32_t)ch_num)->HCINTMSK = USB_OTG_HCINTMSK_CHHM | USB_OTG_HCINTMSK_AHBERR;
 	}
 
 	// Modification to H7 LL driver here:
