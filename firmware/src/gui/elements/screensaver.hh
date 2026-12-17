@@ -6,7 +6,6 @@
 #include "src/core/lv_disp.h"
 #include "user_settings/screensaver_settings.hh"
 #include <array>
-#include <utility>
 
 namespace MetaModule
 {
@@ -31,10 +30,10 @@ public:
 		wake();
 	}
 
-	// How long the Idle Display is shown before the screen goes black
-	static constexpr uint64_t MaxSelectedDisplayMs = 3 * 60 * 60 * 1000;
+	// How long after the timeout a module display is shown before the screen goes black
+	static constexpr uint64_t MaxDisplayMs = 3 * 60 * 60 * 1000;
 
-	// Blank: the black overlay. Display: a module display is shown full-screen (by the PageManager)
+	// Blank: the black overlay. Display: the Idle Display is shown on top of the page (by the PageManager)
 	enum class Mode { Off, Blank, Display };
 
 	bool is_active() const {
@@ -52,8 +51,6 @@ public:
 	void wake() {
 		lv_disp_trig_activity(nullptr);
 		lv_hide(screensaver);
-		if (mode == Mode::Display)
-			display_woke = true;
 		mode = Mode::Off;
 	}
 
@@ -61,9 +58,9 @@ public:
 		return lv_disp_get_inactive_time(nullptr) >= s.timeout_ms;
 	}
 
-	// The Idle Display has been shown long enough that a still part of it could burn into the screen
+	// A module display has been shown long enough that a still part of it could burn into the screen
 	bool display_timed_out() const {
-		return uint64_t{lv_disp_get_inactive_time(nullptr)} >= uint64_t{s.timeout_ms} + MaxSelectedDisplayMs;
+		return uint64_t{lv_disp_get_inactive_time(nullptr)} >= uint64_t{s.timeout_ms} + MaxDisplayMs;
 	}
 
 	void show_blank() {
@@ -83,13 +80,7 @@ public:
 			mode = Mode::Off;
 	}
 
-	// Returns true once after the display screensaver was woken
-	bool take_display_wake() {
-		return std::exchange(display_woke, false);
-	}
-
 private:
 	Mode mode = Mode::Off;
-	bool display_woke = false;
 };
 } // namespace MetaModule

@@ -2,7 +2,7 @@
 #include "CoreModules/elements/elements.hh"
 #include "CoreModules/moduleFactory.hh"
 #include "gui/helpers/module_name.hh"
-#include "gui/pages/page_args.hh"
+#include "patch_file/patch_location.hh"
 #include "patch/patch_data.hh"
 #include <algorithm>
 #include <cmath>
@@ -87,6 +87,8 @@ inline std::optional<unsigned> find_selected_display_element(ModuleInfoView cons
 struct ResolvedSelectedDisplay {
 	uint16_t module_id;
 	ElementCount::Indices indices;
+	float width_mm;
+	float height_mm;
 	std::string name; // e.g. "Djembe Waveform": the module's name and the display's
 };
 
@@ -105,7 +107,14 @@ inline std::optional<ResolvedSelectedDisplay> resolve_selected_display(PatchData
 	if (auto el_name = display_name(info.elements[*i]); el_name.size())
 		name += " " + std::string{el_name};
 
-	return ResolvedSelectedDisplay{.module_id = ss->module_id, .indices = info.indices[*i], .name = name};
+	auto display = fullscreen_display(info.elements[*i]);
+	return ResolvedSelectedDisplay{
+		.module_id = ss->module_id,
+		.indices = info.indices[*i],
+		.width_mm = display->width_mm,
+		.height_mm = display->height_mm,
+		.name = name,
+	};
 }
 
 // Light index of the patch's Idle Display, if it matches a display of its module
@@ -113,28 +122,6 @@ inline std::optional<uint16_t> selected_display_light_idx(PatchData const &patch
 	if (auto resolved = resolve_selected_display(patch))
 		return resolved->indices.light_idx;
 	return std::nullopt;
-}
-
-// Page arguments to show the patch's Idle Display on the FullscreenGraphic page,
-// or nullopt if it has none, or it no longer matches a display of that module
-inline std::optional<PageArguments> selected_display_page_args(PatchData const &patch, PatchLocHash patch_loc_hash) {
-	auto ss = patch.find_selected_display();
-	if (!ss || ss->module_id >= patch.module_slugs.size())
-		return std::nullopt;
-
-	auto info = ModuleFactory::getModuleInfo(patch.module_slugs[ss->module_id]);
-	auto i = find_selected_display_element(info, *ss);
-	if (!i)
-		return std::nullopt;
-
-	auto display = fullscreen_display(info.elements[*i]);
-	return PageArguments{
-		.patch_loc_hash = patch_loc_hash,
-		.module_id = ss->module_id,
-		.element_indices = info.indices[*i],
-		.element_mm = std::pair<float, float>{display->width_mm, display->height_mm},
-		.screensaver_mode = true,
-	};
 }
 
 // Decides when to check whether a playing patch's Idle Display can be found: once for each patch

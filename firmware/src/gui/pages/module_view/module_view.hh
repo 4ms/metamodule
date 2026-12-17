@@ -420,10 +420,9 @@ struct ModuleViewPage : PageBase {
 		return refresh;
 	}
 
-	// Only the plain element list can be left and returned to without losing anything
-	bool can_leave_for_screensaver() final {
-		return mode == ViewMode::List && !action_menu.is_visible() && !settings_menu.is_visible() &&
-			   !mapping_pane.control_popup_visible() && !choosing_display;
+	void release_displays() final {
+		dyn_draw.blur();
+		dynamic_elements_prepared = false;
 	}
 
 	void blur() final {
