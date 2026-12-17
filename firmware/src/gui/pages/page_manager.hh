@@ -428,6 +428,11 @@ public:
 	}
 
 	void update_screensaver_timeout() {
+		// A patch can be loaded without touching the module (e.g. by MIDI PC or Dev Drive). It's shown
+		// for the full time before going blank, however long it's been since the last input.
+		if (info.patch_playloader.is_loading_patch())
+			screensaver.restart_display_countdown();
+
 		if (screensaver.in_display_mode() || idle_display_overlay.is_visible()) {
 			update_idle_display();
 			return;
@@ -437,7 +442,14 @@ public:
 		if (info.patch_playloader.is_loading_patch())
 			return;
 
-		if (screensaver.is_active() || !screensaver.timed_out())
+		// The screen went blank, but a patch with an Idle Display is playing now (e.g. loaded by MIDI PC)
+		if (screensaver.is_active()) {
+			if (auto idle_display = find_idle_display())
+				show_idle_display(*idle_display);
+			return;
+		}
+
+		if (!screensaver.timed_out())
 			return;
 
 		// A display that's already open full-screen stays as it is, until it could burn in

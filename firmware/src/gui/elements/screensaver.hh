@@ -60,7 +60,13 @@ public:
 
 	// A module display has been shown long enough that a still part of it could burn into the screen
 	bool display_timed_out() const {
-		return uint64_t{lv_disp_get_inactive_time(nullptr)} >= uint64_t{s.timeout_ms} + MaxDisplayMs;
+		return uint64_t{lv_disp_get_inactive_time(nullptr)} >= uint64_t{s.timeout_ms} + MaxDisplayMs &&
+			   lv_tick_elaps(display_countdown_start) >= MaxDisplayMs;
+	}
+
+	// Allow module displays to be shown for another MaxDisplayMs, without waking the screensaver
+	void restart_display_countdown() {
+		display_countdown_start = lv_tick_get();
 	}
 
 	void show_blank() {
@@ -82,5 +88,6 @@ public:
 
 private:
 	Mode mode = Mode::Off;
+	uint32_t display_countdown_start = 0;
 };
 } // namespace MetaModule
