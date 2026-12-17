@@ -1,23 +1,20 @@
 #!/usr/bin/env python3
-"""Load and run main.bin on the i.MX8M Nano: the EVK, or p1 with the SOM adapter.
+"""Load and run main.bin on the i.MX8M Nano, on p1 with the SOM adapter.
 
 It works whatever the board is running now (see docs/firmware-prox.md):
 
   1. Resets the board: a watchdog (WDOG1) reset, written over the JTAG's AHB access port by the OpenOCD that's running
-     (its Tcl port), after parking the M7 (see M7_PARK). Without OpenOCD, press the EVK's reset button when asked.
+     (its Tcl port), after parking the M7 (see M7_PARK). Without OpenOCD, reset the board by hand when asked.
   2. Stops U-Boot's autoboot, on the A53 console (UART2).
   3. Loads the image at U-Boot's prompt, and runs it (dcache off && icache off && go <addr>). --load picks how:
-     tftp (the default): tftp <addr> <file>. The image comes from your TFTP server (U-Boot's serverip): with TFTP_DIR
-       set, the build copies main.bin there.
-     jtag: OpenOCD writes <file> (a local path) to DDR through the halted A53 (at --jtag-speed: about 1MB/s at 50MHz),
-       and U-Boot checks its CRC. For p1, which has no Ethernet.
+     jtag (the default): OpenOCD writes <file> to DDR through the halted A53 (at --jtag-speed: about 1MB/s at 50MHz),
+       and U-Boot checks its CRC.
      ums: U-Boot shares the SOM's eMMC over USB (ums), this copies <file> to its FAT partition (mounted here as
        --ums-volume), then U-Boot loads it from there (fatload). Needs the board's USB (p1: the USB-C jack) on this
        computer.
 
 The console can stay open in a terminal (e.g. minicom): if another program has it open, this only writes to it (it
 types keys at U-Boot on a schedule, without reading the replies), and the output shows in that terminal. Then:
-  tftp: an error shows in that terminal (U-Boot doesn't run the image).
   jtag: U-Boot's crc32 stores the CRC in DDR, after the image, and this reads it over JTAG: a corrupt image stops
     here, before U-Boot runs it.
   ums: this sees the volume mount and eject here. A fatload error shows in that terminal (U-Boot doesn't run it).
@@ -61,8 +58,8 @@ BLIND_KEYS_SECS = 3.0
 def find_console(port):
     if port:
         return port
-    # The EVK's debug USB (an FT4232-type bridge): the A53 console is the interface ending in 1
-    ports = sorted(glob.glob('/dev/cu.usbserial-*1')) or sorted(glob.glob('/dev/ttyUSB1'))
+    # A USB serial adapter on the SOM adapter's J8, if it's the only one
+    ports = sorted(glob.glob('/dev/cu.usbserial-*')) or sorted(glob.glob('/dev/ttyUSB*'))
     if len(ports) != 1:
         sys.exit(f'Which console? Found {ports or "none"}: give --port (or set IMX_CONSOLE)')
     return ports[0]
@@ -148,7 +145,7 @@ def reset_board(host, port):
     try:
         ocd = OpenOcd(host, port)
     except OSError as e:
-        print(f'OpenOCD isn\'t at {host}:{port} ({e}): press the EVK\'s reset button now')
+        print(f'OpenOCD isn\'t at {host}:{port} ({e}): reset the board by hand now')
         return
     targets = ocd.cmd('target names').split()
     ahb = next((t for t in targets if t.endswith('.ahb')), None)
@@ -321,9 +318,8 @@ def load_ums(con, path, addr, volume):
 
 def main():
     ap = argparse.ArgumentParser(description=(__doc__ or '').split('\n')[0])
-    ap.add_argument('file', nargs='?', default='main.bin',
-                    help='the image: as the TFTP server names it (--load tftp), or a local path (jtag, ums)')
-    ap.add_argument('--load', choices=['tftp', 'jtag', 'ums'], default='tftp', help='how to load it (see above)')
+    ap.add_argument('file', nargs='?', default='build-prox/main.bin', help='the image')
+    ap.add_argument('--load', choices=['jtag', 'ums'], default='jtag', help='how to load it (see above)')
     ap.add_argument('--jtag-speed', type=int, default=50000, help='JTAG clock for --load jtag, in kHz')
     ap.add_argument('--ums-volume', default='/Volumes/boot', help='where the eMMC\'s FAT partition mounts (ums)')
     ap.add_argument('--port', default=os.environ.get('IMX_CONSOLE'), help='the A53 console (default: auto)')
@@ -338,9 +334,8 @@ def main():
     reading = not users
     con = Console(port, reading)
     host, ocd_port = args.openocd.rsplit(':', 1)
-    uboot_cmd = f'tftp {args.addr} {args.file} && dcache off && icache off && go {args.addr}'
 
-    if args.load != 'tftp' and not os.path.isfile(args.file):
+    if not os.path.isfile(args.file):
         sys.exit(f'No such file: {args.file}')
 
     if not reading:
@@ -359,7 +354,7 @@ def main():
         if args.load == 'jtag':
             load_jtag(con, host, int(ocd_port), args.file, args.addr, args.jtag_speed)
             uboot_cmd = go_cmd
-        elif args.load == 'ums':
+        else:
             uboot_cmd = f'{load_ums(con, args.file, args.addr, args.ums_volume)} && {go_cmd}'
         con.write(uboot_cmd.encode() + b'\r')
         print(f'Sent: {uboot_cmd}')
@@ -378,10 +373,9 @@ def main():
 
     if args.load == 'jtag':
         load_jtag(con, host, int(ocd_port), args.file, args.addr, args.jtag_speed)
-        uboot_cmd = f'dcache off && icache off && go {args.addr}'
-    elif args.load == 'ums':
+    else:
         load_ums(con, args.file, args.addr, args.ums_volume)
-        uboot_cmd = f'dcache off && icache off && go {args.addr}'
+    uboot_cmd = f'dcache off && icache off && go {args.addr}'
     con.write(uboot_cmd.encode() + b'\r')
 
     partial = ''
@@ -390,7 +384,7 @@ def main():
         nonlocal partial
         *lines, partial = (partial + d.decode(errors='replace').replace('\r', '')).split('\n')
         for line in lines:
-            if re.search(r'Bytes transferred|TFTP error|not found|Retry count|ERROR|Starting application', line):
+            if re.search(r'not found|ERROR|Starting application', line):
                 print(line.strip())
 
     i = con.wait_for([rb'## Starting application', UBOOT_PROMPT], 120, progress)

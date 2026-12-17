@@ -153,7 +153,7 @@ private:
 
 	// Each view column vx is hardware line vx, so the inner loop writes one framebuffer line
 	// sequentially (right to left) while reading a column of the draw buffer.
-	// (Without rotation, e.g. prox on the EVK's HDMI monitor: line by line.)
+	// (Without rotation: line by line.)
 	void flush(const lv_area_t *area, const lv_color_t *pixels) {
 		const int32_t area_w = area->x2 - area->x1 + 1;
 

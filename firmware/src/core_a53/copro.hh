@@ -96,7 +96,6 @@ inline bool start_m7() {
 	index.console_buffers = StaticBuffers::console_buffers.data();
 	index.module_fs_messages = StaticBuffers::module_fs_messages.data();
 	index.usb_console_active = 0;
-	index.display_started = 0;
 	index.magic = SharedIndex::ValidMagic;
 
 	auto size = size_t(m7_firmware_end - m7_firmware);

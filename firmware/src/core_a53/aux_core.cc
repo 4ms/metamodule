@@ -28,10 +28,8 @@
 #include "drivers/display_mix.hh"
 #include "drivers/lcdif.hh"
 #include "drivers/mipi_dsim.hh"
-#ifndef PROX_EVK
 #include "drivers/panel_ili9881c_init.hh"
 #include "drivers/pin.hh"
-#endif
 #if defined(PROX_GPU)
 #include "gpu/gpu.hh"
 #endif
@@ -64,10 +62,9 @@ constexpr bool smp_enabled() {
 	return true;
 }
 
-// The display: the LCDIF scans the framebuffer out to the MIPI DSI host (conf/screen_conf.hh). On the EVK, an HDMI
-// monitor through the DSI to HDMI adapter, whose bridge the M7 sets up. On p1, the ER-TFT050-10 panel (ILI9881C): the
-// DSI link comes up with the video held back, the panel comes out of reset and takes its init sequence (in LP), then
-// the video starts and the backlight comes on.
+// The display: the LCDIF scans the framebuffer out to the MIPI DSI host (conf/screen_conf.hh), to p1's ER-TFT050-10
+// panel (ILI9881C). The DSI link comes up with the video held back, the panel comes out of reset and takes its init
+// sequence (in LP), then the video starts and the backlight comes on.
 void start_display() {
 	StaticBuffers::framebuffer.fill(0xFF000000);
 	mdrivlib::SystemCache::clean_dcache_by_range(StaticBuffers::framebuffer.data(),
@@ -88,14 +85,6 @@ void start_display() {
 
 	mdrivlib::Lcdif::init(reinterpret_cast<uintptr_t>(StaticBuffers::framebuffer.data()), timing);
 
-#ifdef PROX_EVK
-	if (!mdrivlib::MipiDsim::init(timing, DsiLanes)) {
-		printf("Display: MIPI DSI FAILED\n");
-		return;
-	}
-	// The M7 restarts the HDMI bridge's timing generator now that the DSI stream runs (core_m7/main.cc)
-	shared_index().display_started = 1;
-#else
 	if (!mdrivlib::MipiDsim::init(timing, DsiLanes, false)) {
 		printf("Display: MIPI DSI FAILED\n");
 		return;
@@ -112,13 +101,11 @@ void start_display() {
 	printf("Display: panel init: %u of its writes failed, DSI errors %08x\n", failed, unsigned(errors));
 
 	mdrivlib::MipiDsim::start_video();
-	shared_index().display_started = 1;
 
 	// The backlight, once the panel shows the (black) framebuffer
 	HAL_Delay(50);
 	mdrivlib::Pin backlight{ScreenBacklightPin, mdrivlib::PinMode::Output};
 	backlight.high();
-#endif
 
 	auto s = mdrivlib::MipiDsim::status();
 	printf("Display: running. DSI %u kHz/lane (PMS %05x), STATUS %08x, LCDIF %s\n",

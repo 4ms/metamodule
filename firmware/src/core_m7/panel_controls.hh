@@ -53,9 +53,7 @@ private:
 	DoubleBufParamBlock &param_blocks;
 	std::atomic<UsbConnection> usb_connection = UsbConnection::None;
 
-#ifndef PROX_EVK
 	PanelInputs inputs;
-#endif
 
 	MidiHost *midi_host = nullptr;
 	UsbMidiDevice *midi_device = nullptr;

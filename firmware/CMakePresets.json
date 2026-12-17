@@ -111,18 +111,7 @@
         "TOOLCHAIN_BASE_DIR":   { "type": "FILEPATH", "value": "" },
         "CMAKE_TOOLCHAIN_FILE": { "type": "STRING", "value": "cmake/aarch64-none-elf-gcc.cmake" },
         "LOG_LEVEL":            { "type": "STRING", "value": "DEBUG" },
-        "M7_LOG_LEVEL":         { "type": "STRING", "value": "DEBUG" },
-        "PROX_EVK":             { "type": "BOOL", "value": "OFF" }
-      }
-    },
-    {
-      "name": "prox-evk",
-      "description": "MetaModule prox on the 8MNANOLPD4-EVK with a PCM3168 module (until p1 boards have the i.MX8MN)",
-      "inherits": "prox",
-      "binaryDir": "build-prox-evk",
-      "cacheVariables": {
-        "PROX_EVK":             { "type": "BOOL", "value": "ON" },
-        "TFTP_DIR":             { "type": "STRING", "value": "/private/tftpboot" }
+        "M7_LOG_LEVEL":         { "type": "STRING", "value": "DEBUG" }
       }
     },
     {
@@ -168,10 +157,6 @@
     {
       "name": "prox",
       "configurePreset": "prox"
-    },
-    {
-      "name": "prox-evk",
-      "configurePreset": "prox-evk"
     }
   ]
 }

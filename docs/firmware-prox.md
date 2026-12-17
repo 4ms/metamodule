@@ -9,27 +9,23 @@ variable (`imx8m`: the `prox*` presets set it). The A53 binary is built by `firm
 M7 firmware is a separate CMake project in `firmware/src/core_m7/`, built as an ExternalProject and embedded in
 the A53 image.
 
-Until the i.MX8MN is wired to a p1 board, it runs on the **8MNANOLPD4-EVK**, with a PCM3168 codec module on
-J1003 (`src/prox/conf/README.md`).
+It runs on a p1 board, with the 8MNANOLPD4-EVK's compute SOM on an adapter board in place of the mp257 brainboard
+(`src/prox/conf/README.md`; the pins: `src/prox/conf/p1_pins.hh`).
 
 ## Building
 
 From `firmware/`:
 
 ```
-cmake --preset prox-evk -DTFTP_DIR=/private/tftpboot
-cmake --build --preset prox-evk
+cmake --preset prox
+cmake --build --preset prox
 
 # OR:
 
-make PRESET=prox-evk
+make PRESET=prox
 ```
 
-The `prox` preset is for the p1 board; its i.MX8MN pins aren't assigned yet, so it builds with the EVK's (and
-says so).
-
-Produces `build-prox-evk/main_a53.elf` and `build-prox-evk/main.bin`, with the M7 image (`core_m7/main_m7.bin`)
-embedded. With `TFTP_DIR` set, `main.bin` is copied there after each build.
+Produces `build-prox/main_a53.elf` and `build-prox/main.bin`, with the M7 image (`core_m7/main_m7.bin`) embedded.
 
 As on MP2, the assets image (module faceplates, fonts) is embedded: MP1's `build/assets.uimg` (set
 `PROX_ASSETS_UIMG` to use another) with the SVGs from `firmware/assets-svg/`, so build MP1 first. The plugin API
@@ -37,31 +33,28 @@ symbols are MP2's (`metamodule-plugin-sdk/api-symbols-mp2.txt`): prox runs MP2's
 
 ## Running
 
-At the EVK's U-Boot prompt:
-
-```
-tftp 0x40480000 main.bin && dcache off && icache off && go 0x40480000
-```
-
-Or, from `firmware/`, whatever the board is running (U-Boot, Linux, prox, or hung):
+The SOM's eMMC has NXP's U-Boot (and Linux, which mustn't boot on p1: its device tree drives the ENET pads, which are
+p1's encoders, buttons and USB_5V_ENABLE). Stop U-Boot's autoboot, and run prox from its prompt. From `firmware/`,
+whatever the board is running (U-Boot, prox, or hung):
 
 ```
 make jflash-imx
 ```
 
 That builds, resets the board (a watchdog reset, through the OpenOCD that's running: e.g. `openocd -f
-interface/jlink.cfg -c "transport select jtag; adapter speed 4000" -f target/imx8m.cfg`), stops U-Boot's autoboot,
-and runs the command above (`flashing/jflash-imx.py`). The console can stay open in a terminal: the script then only
-types at U-Boot, and the output shows there.
+interface/jlink.cfg -c "transport select jtag; adapter speed 4000" -f target/imx8m.cfg`, on the adapter's J7), stops
+U-Boot's autoboot, loads `main.bin` into DDR over JTAG (about 30s), and runs it (`flashing/jflash-imx.py`). Or
+`flashing/jflash-imx.py --load ums` loads it over p1's USB-C instead (U-Boot's `ums`, then `fatload`: about 15s).
+The console can stay open in a terminal: the script then only types at U-Boot, and the output shows there.
 
-The console is UART2 (the EVK's USB debug port, first interface). The M7's own UART (UART4, the second
-interface) only has its startup line and fault reports.
+The console is UART2, on the adapter's J8 (set `IMX_CONSOLE` to it if it's not the only USB serial port). The M7's own
+UART (UART4) only has its startup line and fault reports.
 
 ## What runs
 
 - **A53 core 0:** starts everything (CPU clock to 1.5 GHz, the M7), then plays the audio, as on MP1 and MP2:
-  `src/audio/audio.cc` in the SDMA interrupt, on the codec (SAI5, `mdrivlib`'s i.MX8MN `SaiTdmPeriph` and
-  `CodecPCM3168`). It plays its share of the patch, and signals cores 2 and 3 to play theirs. Its main loop also
+  `src/audio/audio.cc` in the SDMA interrupt, on the jack board's codec (SAI3, `mdrivlib`'s i.MX8MN `SaiTdmPeriph`
+  and `CodecPCM3168`). It plays its share of the patch, and signals cores 2 and 3 to play theirs. Its main loop also
   sends core 1's and the M7's console output to the UART.
 - **A53 core 1:** the GUI (MP2's `Ui` and `LvglDisplay`, so MP1's pages). Unlike MP1 and MP2, it doesn't play
   modules: once a block, the audio signals it (an SGI) only to read the patch's text displays and MIDI feedback
@@ -82,7 +75,7 @@ interface) only has its startup line and fault reports.
 - **M7:** patch storage (MP1's `PatchStorage`, as MP2's M33 runs it: `src/core_m7/storage_messages.hh`) on the SD
   card (uSDHC2) and the NOR flash volume (LittleFS, as MP1 and MP2, at the same offsets: `src/fs/norflash_layout.hh`).
   The NOR flash is on FlexSPI (mdrivlib's `target/imx8mn/drivers/flexspi_nor.hh`, under prox's
-  `src/prox/drivers/qspi_flash_driver.hh`): the EVK's MT25QU256 (32MB), at 66MHz, quad reads. A blank flash is
+  `src/prox/drivers/qspi_flash_driver.hh`): the SOM's MT25QU256 (32MB), at 66MHz, quad reads. A blank flash is
   formatted at boot, with the default patches. The calibration data in it isn't read yet (the A53s would need it
   from the M7): the defaults are used.
 - **M7, modules' file access:** as MP1's M4, the M7 does the modules' libc file access on the SD card and USB drive
@@ -90,25 +83,26 @@ interface) only has its startup line and fault reports.
   (`src/fs/syscall/fs_syscall_proxy.cc`, through `src/prox/fs_proxy.hh`) on two channels, with a 128KB buffer each:
   one for core 0, and one for the other cores. Cores 2 and 3 share core 1's, so a module that opens a file in its
   `update()` on one of them could collide with a request from core 1.
-- **M7, USB:** as on MP1 and MP2, on the USB OTG1 port (the EVK's USB-C data port, not the power one). The EVK's
-  USB-C port controller, a PTN5110 (`lib/mdrivlib/drivers/tcpci.hh`), decides the role, as the p1's FUSB302 does on
-  MP1 and MP2 (`src/core_m7/usb/usb_manager.hh`). The GUI's USB role setting picks dual role, host only or device only.
-  - As a device (a computer is attached): USB MIDI + console. MP1's USB classes and device manager, on the ST USB
-    Device Library, as MP2's M33. The low level is mdrivlib's driver for the i.MX8MN's controller (a ChipIdea core),
-    which has the API of ST's HAL PCD (`target/imx8mn/drivers/usb_pcd.h`), so `src/core_m7/usbd_conf.cc` is MP2's with
-    a few changes. While a computer has the USB console open, it gets the console instead of the UART (the A53s and
-    the M7 share that flag: `console/console_routing.hh`).
-  - As a host (a device is attached, and we source VBUS): a USB MIDI device or a USB drive, as MP1: MP1's
-    `UsbHostManager` (`src/core_m7/usb/usb_host_manager.hh`, without the 5V pin) and class drivers, on the ST USB Host
-    Library. The low level is mdrivlib's EHCI driver, which has the API of ST's HAL HCD
+- **M7, USB:** as on MP1 and MP2, on the USB OTG1 port (p1's USB-C jack). MP1's `UsbManager`
+  (`src/usb/usb_manager.hh`) asks p1's FUSB302 (on I2C4, which the M7 shares with the A53s' codec) which role to take.
+  The GUI's USB role setting picks dual role, host only or device only.
+  - As a device (a computer is attached): USB MIDI + console, and the developer drive in developer mode. MP1's USB
+    classes and device manager, on the ST USB Device Library, as MP2's M33. The low level is mdrivlib's driver for the
+    i.MX8MN's controller (a ChipIdea core), which has the API of ST's HAL PCD (`target/imx8mn/drivers/usb_pcd.h`), so
+    `src/core_m7/usbd_conf.cc` is MP2's with a few changes. While a computer has the USB device configured, it gets the
+    console instead of the UART (the A53s and the M7 share that flag: `console/console_routing.hh`).
+  - As a host (a device is attached, and we source VBUS through USB_5V_ENABLE): USB MIDI devices and USB drives, as
+    MP1: MP1's `UsbHostManager` (prox's version: `src/core_m7/usb/usb_host_manager.hh`) and class drivers, on the ST
+    USB Host Library. The low level is mdrivlib's EHCI driver, which has the API of ST's HAL HCD
     (`target/imx8mn/drivers/usb_hcd.h`), so `src/core_m7/usbh_conf.cc` is MP1's. The USB drive is a patch volume.
   - Hubs (`src/usb/hub_host.hh`): behind a hub, one MIDI device and one USB drive at once, and a hub behind that hub
     (two levels). Each device has its own host handle, sharing the EHCI driver (`usbh_conf.cc`). A second device of
     the same class, or a hub behind the second hub, is skipped. Not working yet: a full speed hub behind a high speed
     one hangs the M7.
-  - USB MIDI goes to and from the patch (`src/core_m7/panel_controls.hh`: MP2's PanelControls, MIDI only so far).
-- **Not yet:** the panel's controls, the p1's USB-C controller (FUSB302: the p1 build is a USB device whenever VBUS is
-  present), USB hubs more than 2 levels deep, DIN5 MIDI, jack sense, the p1's panel (its timing and init sequence), the p1's NOR flash (conf/qspi_flash_conf.hh), WiFi.
+- **M7, controls** (`src/core_m7/panel_controls.hh`: MP2's PanelControls): the panel's encoders, buttons and gate
+  inputs (`src/core_m7/panel_inputs.hh`: MP2's ExpanderControls on I2C2 and I2C3, and the pins wired to GPIOs), and
+  USB MIDI to and from the patch.
+- **Not yet:** USB hubs more than 2 levels deep, DIN5 MIDI, jack sense, the headphone amp, the LEDs, WiFi.
 
 ## Display
 
@@ -116,12 +110,10 @@ The LCDIF scans the framebuffer (ARGB8888) out to the MIPI DSI host (Samsung DSI
 them (mdrivlib's `target/imx8mn/drivers/`: `display_mix.hh` for the power domains, clocks and resets, `lcdif.hh`,
 `mipi_dsim.hh`). Core 1 starts it (`start_display()` in `src/core_a53/aux_core.cc`).
 
-On the EVK: the DSI connector (J801), NXP's DSI to HDMI adapter (an ADV7535, which the M7 sets up over I2C2 at boot:
-`lib/mdrivlib/drivers/adv7535.hh`), and an HDMI monitor, at 1080p60 on 4 lanes. (720p doesn't work: with 4 lanes,
-the ADV7533/7535 needs pixel clocks above ~80MHz.) The GUI (1280x720) is in the middle of the 1920x1080 framebuffer,
-unrotated. Now and then a boot showed each line shifted by ~50 pixels (the line's end at the left edge). A guess at
-the cause: the bridge's timing generator was reset before the DSI stream ran. So the M7 now restarts it once the A53s
-report the display running (`SharedIndex::display_started`), as Linux's bridge enable does. Not yet seen to fix it. On the p1, the panel (720x1280, rotated) isn't driven yet.
+The panel is p1's ER-TFT050-10 (ILI9881C, 720x1280 portrait, 4 DSI lanes: `src/prox/conf/screen_conf.hh`), as MP2's.
+Its init sequence (shared with MP2: mdrivlib's `drivers/panel_ili9881c_init.hh`) is sent as DCS writes in LP, before
+the video starts. The pixel clock is 74.25MHz (VIDEO_PLL1 / 8), 445.5Mbps per lane. It's mounted rotated, so the GUI
+(1280x720 landscape) is rotated as it's copied into the framebuffer (`src/core_a53/lvgl_display.hh`).
 
 ## GPU
 
@@ -133,11 +125,11 @@ Linux runs it), the GPU's MMU maps the DDR. Core 1 owns it.
   (fills, blits, format conversion) and the 3D pipe (triangles, color interpolation, depth, textures, the spinning
   cube) pass. The compute kernels don't: they use the vision extension (EVIS) instructions of the STM32MP25's GPU,
   which this one doesn't seem to have.
-- `-DPROX_GPU_GUI=ON` (EVK only, unrotated): the GUI's flush on the GPU. LVGL renders in direct mode into a full-screen
-  RGB565 buffer, and the RS copies each changed area into the framebuffer, converting it to ARGB8888
-  (`gpu_flush.hh`). Measured (scrolling the patch view): 0.73ms per refresh's flush, against 1.16ms on the CPU. The
-  GUI isn't GPU-bound: interaction refreshes take about 2ms, page changes 12-17ms (rendering). On the p1, the rotated
-  flush on the CPU costs only about 20% more per pixel.
+- `-DPROX_GPU_GUI=ON` (unrotated framebuffers only, so not on p1's panel yet): the GUI's flush on the GPU. LVGL
+  renders in direct mode into a full-screen RGB565 buffer, and the RS copies each changed area into the framebuffer,
+  converting it to ARGB8888 (`gpu_flush.hh`). Measured on the EVK's HDMI monitor (scrolling the patch view): 0.73ms
+  per refresh's flush, against 1.16ms on the CPU. The GUI isn't GPU-bound: interaction refreshes take about 2ms,
+  page changes 12-17ms (rendering). On the p1, the rotated flush on the CPU costs only about 20% more per pixel.
 
 ## Inter-core
 
@@ -166,7 +158,7 @@ The memory map is `system/linker/memory_prox.ld` (`src/prox-stubs/ld.h` brings i
 | Framebuffers | 0x86000000-0x87FFFFFF | |
 | M7 | 0x88000000-0x89FFFFFF | its code, data and heap; its stack is in its DTCM |
 
-Found on the EVK, all with NXP's boot image:
+Found on the i.MX8MN SOM, all with NXP's boot image:
 
 - **0x80000000-0x80FFFFFF** (where Linux device trees reserve the M7's memory) is restricted by the boot firmware:
   the uSDHC's DMA and the debugger's memory port can't read or write it. The M7 can run from it, but a DMA into its

@@ -17,9 +17,7 @@ void usbh_print_hc_stats();
 
 // prox's version of MP1's src/usb/usb_host_manager.hh (found first in the M7's include path), so MP1's MIDI and USB
 // drive class drivers run unchanged, on mdrivlib's EHCI driver (drivers/usb_hcd.h). The differences:
-// - VBUS: on p1, a 5V enable pin (the TPS22919 load switch), as MP1's and MP2's: start() and vbus_off() switch it.
-//   On the EVK there's none: the USB-C controller (PTN5110) switches VBUS, and UsbManager tells it to
-//   (core_m7/usb/usb_manager.hh).
+// - VBUS: a 5V enable pin (p1's TPS22919 load switch), as MP1's and MP2's: start() and vbus_off() switch it.
 // - init_hhcd(): the EHCI driver's settings.
 // - read_port_status(): EHCI's PORTSC1 (CCS, bit 0, is the connect status, as the DWC2's HPRT's PCSTS).
 // - Devices behind a hub (usb/hub_host.hh): one MIDI device and one USB drive at once, and a hub they can be behind,
@@ -51,12 +49,12 @@ private:
 	static inline std::array<bool, NumHandles> device_active{};
 	static inline std::array<MetaModule::UsbDeviceState, NumHandles> device_states{};
 
-	mdrivlib::Pin src_enable; // VBUS (none on the EVK)
+	mdrivlib::Pin src_enable; // VBUS
 
 public:
 	static inline HCD_HandleTypeDef hhcd;
 
-	// enable_5v: VBUS's load switch, active high (p1). None ({}) on the EVK.
+	// enable_5v: VBUS's load switch, active high. None ({}): VBUS isn't switched.
 	explicit UsbHostManager(mdrivlib::PinDef enable_5v = {}) {
 		if (enable_5v.is_gpio()) {
 			src_enable = mdrivlib::Pin{enable_5v, mdrivlib::PinMode::Input};

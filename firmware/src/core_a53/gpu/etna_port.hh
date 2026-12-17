@@ -68,7 +68,7 @@ constexpr uint32_t PoolSize = 16 * 1024 * 1024;
 constexpr uint32_t RingDwords = 4096;
 uint32_t ring_base();
 
-// The GPU's MMU: an identity map of the EVK's DDR (2GB at 0x40000000). Whether this core needs it (the STM32MP25's
+// The GPU's MMU: an identity map of the SOM's DDR (2GB at 0x40000000). Whether this core needs it (the STM32MP25's
 // did) is to be found out.
 constexpr bool UseMmu = true;
 constexpr uint32_t DdrBase = 0x40000000;

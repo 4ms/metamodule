@@ -50,7 +50,6 @@ inline void start_m33() {
 	index.console_buffers = StaticBuffers::console_buffers.data();
 	index.module_fs_messages = nullptr; // (prox only so far)
 	index.usb_console_active = 0;
-	index.display_started = 0;
 	index.magic = SharedIndex::ValidMagic;
 
 	if (M33_REGION >= mdrivlib::RISAF::DDRBase) {

@@ -26,19 +26,7 @@ include(cmake/arch_imx8mna53.cmake)
 set_arch_flags()
 
 # prox runs on p1 (the pro's board), with the 8MNANOLPD4-EVK's compute SOM on an adapter in place of the mp257
-# brainboard (firmware/imx8mn-bringup/ref/imx8mn-adaptor; pins: src/prox/conf/p1_pins.hh). Or on the EVK itself (with
-# a PCM3168 module on J1003):
-#   cmake --preset prox-evk
-option(PROX_EVK "Build for the 8MNANOLPD4-EVK instead of the pro p1 board" OFF)
-if(PROX_EVK)
-  add_compile_definitions(PROX_EVK)
-  message(STATUS "Building for the 8MNANOLPD4-EVK (not pro p1)")
-else()
-  message(STATUS "Building for pro p1, with the i.MX8MN SOM adapter")
-endif()
-
-# Copy main.bin here after each build, for loading over TFTP (see docs/firmware-prox.md)
-set(TFTP_DIR "" CACHE PATH "Copy main.bin here after each build (e.g. /private/tftpboot)")
+# brainboard (firmware/imx8mn-bringup/ref/imx8mn-adaptor; pins: src/prox/conf/p1_pins.hh).
 
 # Console log level for pr_err(), pr_warn(), etc. (the A53s; the M7 has M7_LOG_LEVEL, below)
 set(LOG_LEVEL WARN CACHE STRING "Console log level")
@@ -165,7 +153,7 @@ ExternalProject_Add(
   core_m7
   SOURCE_DIR ${PROJECT_SOURCE_DIR}/src/core_m7
   BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR}/core_m7
-  CMAKE_ARGS -DPROX_EVK=${PROX_EVK} -DLOG_LEVEL=${M7_LOG_LEVEL} -DM7_EXTRA_DEFS=${M7_EXTRA_DEFS}
+  CMAKE_ARGS -DLOG_LEVEL=${M7_LOG_LEVEL} -DM7_EXTRA_DEFS=${M7_EXTRA_DEFS}
   INSTALL_COMMAND ""
   BUILD_ALWAYS ON
   BUILD_BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/core_m7/main_m7.bin
@@ -380,45 +368,24 @@ else()
   message(WARNING "No ${PROX_API_SYMBOL_NAMES_FILE}: the firmware won't be able to load plugins.")
 endif()
 
-if(TFTP_DIR)
-  set(PROX_COPY_TO_TFTP COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/main.bin ${TFTP_DIR}/main.bin)
-endif()
-
 # main.bin: the image U-Boot loads to _A53_IMAGE (0x40480000) and jumps to (see docs/firmware-prox.md)
 add_custom_command(
   TARGET main_a53.elf
   POST_BUILD
   ${PROX_INSTALL_SYMLIST}
   COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:main_a53.elf> ${CMAKE_CURRENT_BINARY_DIR}/main.bin
-  ${PROX_COPY_TO_TFTP}
   COMMAND ${CMAKE_SIZE_UTIL} $<TARGET_FILE:main_a53.elf>
   COMMENT "Creating main.bin"
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
 )
 
-# make jflash-imx: build, then reset the board and run main.bin, whatever it's running (flashing/jflash-imx.py). On
-# the EVK over TFTP; on p1 (no Ethernet) over JTAG, through the OpenOCD that's running. The console is found
-# automatically on the EVK; for p1's (the adapter's J8), set IMX_CONSOLE.
-if(NOT PROX_EVK)
-  add_custom_target(
-    jflash-imx
-    DEPENDS main_a53.elf
-    COMMAND python3 flashing/jflash-imx.py --load jtag ${CMAKE_BINARY_DIR}/main.bin
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-    USES_TERMINAL
-  )
-elseif(TFTP_DIR)
-  add_custom_target(
-    jflash-imx
-    DEPENDS main_a53.elf
-    COMMAND python3 flashing/jflash-imx.py
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-    USES_TERMINAL
-  )
-else()
-  add_custom_target(
-    jflash-imx
-    COMMAND ${CMAKE_COMMAND} -E echo "jflash-imx loads main.bin over TFTP: configure with -DTFTP_DIR=<your TFTP server's directory>"
-    COMMAND ${CMAKE_COMMAND} -E false
-  )
-endif()
+# make jflash-imx: build, then reset the board and run main.bin, whatever it's running (flashing/jflash-imx.py), over
+# JTAG, through the OpenOCD that's running. Set IMX_CONSOLE to the console (the SOM adapter's J8) if it's not the only
+# USB serial port.
+add_custom_target(
+  jflash-imx
+  DEPENDS main_a53.elf
+  COMMAND python3 flashing/jflash-imx.py --load jtag ${CMAKE_BINARY_DIR}/main.bin
+  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+  USES_TERMINAL
+)

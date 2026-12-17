@@ -6,12 +6,11 @@ namespace MetaModule
 {
 
 // p1: puts every pad that goes to p1 (through the SOM adapter: conf/p1_pins.hh) into a known state, before anything
-// else uses them. U-Boot (the EVK's, on the SOM's eMMC) sets up some of them for the EVK: e.g. the ENET pads as the
-// Ethernet MAC's, which on p1 are the encoders, buttons, USB_5V_ENABLE and the ESP32's pins.
+// else uses them. U-Boot (the EVK's, on the SOM's eMMC) sets up some of them for the EVK the SOM came with: e.g. the
+// ENET pads as the Ethernet MAC's, which on p1 are the encoders, buttons, USB_5V_ENABLE and the ESP32's pins.
 // Call on core 0, before starting the M7. The drivers set up their own pins again as they start (the codec, I2C, the
 // SD card, and later the controls, the FUSB302, the display).
 inline void init_board_pads() {
-#ifndef PROX_EVK
 	using namespace mdrivlib;
 	using namespace P1Pins;
 
@@ -45,7 +44,6 @@ inline void init_board_pads() {
 	// The ESP32's enable and boot pins: released (p1 pulls them up: the ESP32 runs its firmware), and its GPIOs
 	for (auto def : {EspEnable, EspBoot, EspGpio8, EspGpio10, EspGpio11})
 		input(def, PinPull::None);
-#endif
 }
 
 } // namespace MetaModule

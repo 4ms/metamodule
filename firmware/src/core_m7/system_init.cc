@@ -17,8 +17,8 @@ uint32_t SystemCoreClock = 600'000'000;
 // Region 0: 0x00000000-0x3FFFFFFF (boot ROM, TCMs, OCRAM, peripherals): Device, not executable.
 // Region 1: 0x40000000-0x7FFFFFFF (the A53s' image and heap: we only touch the heap, to serve the developer drive,
 //           whose memory the A53s allocate at the top of their heap): non-cacheable.
-// Region 2: the M7's own memory (code, data, heap in DDR): write-through cacheable. Not write-back: on the EVK, the
-//           M7's write-backs of dirty lines to DDR never arrive (measured: after SCB_CleanDCache(), memory still
+// Region 2: the M7's own memory (code, data, heap in DDR): write-through cacheable. Not write-back: the M7's
+//           write-backs of dirty lines to DDR never arrive (measured: after SCB_CleanDCache(), memory still
 //           held what was there before the M7 started, and LittleFS crashed on the stale data once lines were
 //           evicted). Its plain stores do arrive (write-through, non-cacheable). NXP's own M7 examples don't cache
 //           DDR at all. Build with M7_DDR_WRITEBACK to try write-back again.

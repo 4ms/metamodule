@@ -32,11 +32,7 @@ int main() {
 	// p1: every pad to p1 in a known state, first (see board_pads.hh)
 	init_board_pads();
 
-#ifdef PROX_EVK
-	printf("\n\nMetaModule Pro (prox: i.MX8M Nano, on the 8MNANOLPD4-EVK)\n");
-#else
 	printf("\n\nMetaModule Pro (prox: i.MX8M Nano, on p1)\n");
-#endif
 	printf("Build: %s (%s)\n", GIT_HASH.data(), GIT_COMMIT_TIME.data());
 	printf("Version: %s\n", GIT_FIRMWARE_VERSION_TAG.data());
 	printf("A53s at %u MHz, heap %zu MB\n", unsigned(SystemCoreClock / 1'000'000), heap_region_size() / (1024 * 1024));

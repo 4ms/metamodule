@@ -17,8 +17,8 @@ configure:
 bootloader tests dep_tests simulate gen_minblep flash-bootloader-sd flash-app-sd flash-dfu jprog jprog-assets flash-t32 flash-t32-assets flash-openocd flash-openocd-assets debug attach start-jlinkgdb start-openocd flash_loader flash_loader_dfu new-api-sym-list:
 	cmake --build --preset ${PRESET} -- $(MAKECMDGOALS)
 
-# prox on the i.MX8M Nano EVK: build, then reset the board and run main.bin (flashing/jflash-imx.py)
-IMX_PRESET ?= $(if $(filter prox%,$(PRESET)),$(PRESET),prox-evk)
+# prox (i.MX8M Nano, on p1): build, then reset the board and run main.bin (flashing/jflash-imx.py)
+IMX_PRESET ?= prox
 jflash-imx:
 	cmake --build --preset ${IMX_PRESET} -- jflash-imx
 

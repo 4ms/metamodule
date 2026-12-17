@@ -1,6 +1,6 @@
 #pragma once
 
-// Debug pins. None on prox yet (TODO: pick free EVK expansion header pins).
+// Debug pins. None on prox yet (TODO: the SOM adapter's J8 has two spare GPIOs: P1Pins::Debug0 and Debug1).
 
 struct Debug {
 	struct NoPin {

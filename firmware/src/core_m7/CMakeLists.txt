@@ -25,11 +25,6 @@ if(M7_EXTRA_DEFS)
   add_compile_definitions(${M7_EXTRA_DEFS})
 endif()
 
-option(PROX_EVK "Build for the 8MNANOLPD4-EVK instead of the pro p1 board" OFF)
-if(PROX_EVK)
-  add_compile_definitions(PROX_EVK)
-endif()
-
 set(MDRIVLIB ${FWDIR}/lib/mdrivlib)
 set(MCUX ${FWDIR}/lib/mcux-drivers)
 set(USBDEV_LIBDIR ${FWDIR}/lib/stm32-usb-device-lib)

@@ -11,17 +11,16 @@
 // - console: as on MP1 and MP2, we write our console output to a buffer in shared memory. The A53s send it on to the
 //   main console (core_a53/console_drain.hh), since TF-A gives the M7 no access to it. Before that, and for faults,
 //   we use our own UART (console.hh). When a computer opens the USB console, it gets them all instead.
-// - USB: as MP1 and MP2, on the USB OTG1. The USB-C port controller decides the role (usb/usb_manager.hh). As a
-//   device: MIDI + console (usbd_conf.cc). As a host: a MIDI device or a USB drive (usbh_conf.cc, on the controller's
-//   EHCI side), as MP1 (one device, no hubs). Takes the USB settings from the GUI, and publishes the connection status
-//   for it.
-// - controls: USB MIDI to and from the patch, and the USB status, into the param blocks (panel_controls.hh).
-// Next: the panel's controls (as MP2's PanelControls).
+// - USB: as MP1 and MP2, on the USB OTG1. MP1's UsbManager (src/usb/usb_manager.hh) asks the FUSB302 (USB-C) which
+//   role to take. As a device: MIDI + console + the developer drive (usbd_conf.cc). As a host: MIDI devices and USB
+//   drives (usbh_conf.cc, on the controller's EHCI side). Takes the USB settings from the GUI, and publishes the
+//   connection status for it.
+// - controls: the panel's controls, USB MIDI to and from the patch, and the USB status, into the param blocks
+//   (panel_controls.hh).
 
 #include "console.hh"
-#include "conf/screen_conf.hh"
-#include "drivers/adv7535.hh"
 #include "console/uart_log.hh"
+#include "core_intercom/shared_i2c_lock.hh"
 #include "core_intercom/shared_index.hh"
 #include "core_intercom/shared_memory.hh"
 #include "drivers/cache.hh"
@@ -82,34 +81,9 @@ int main() {
 		&console_buffers[0], &console_buffers[1], &console_buffers[2]};
 	UartLog::use_buffer(console_buffer_ptrs[2]);
 
-#ifdef PROX_EVK
-	//
-	// Display: the EVK's DSI to HDMI adapter's bridge (ADV7535), on I2C2, which the USB-C port controller shares (so
-	// before USB starts). The A53s run the rest of the display (core_a53/aux_core.cc).
-	//
-	{
-		mdrivlib::I2CPeriph i2c{usb_tcpc_i2c_conf};
-		mdrivlib::Adv7535 bridge{i2c};
-		if (!bridge.probe()) {
-			printf("M7: HDMI bridge (ADV7535) not found on I2C2\n");
-		} else {
-			bool ok = bridge.init(ScreenTiming, DsiLanes);
-			printf("M7: HDMI bridge: rev %02x, chip id %04x, monitor %s, init %s\n",
-				   bridge.get_revision(),
-				   bridge.get_chip_id(),
-				   bridge.hpd() ? "connected" : "not connected",
-				   ok ? "OK" : "FAILED");
-		}
-	}
-#endif
-
 	//
 	// USB
 	//
-#ifdef PROX_EVK
-	static UsbManager usb{console_buffer_ptrs, *SharedMemoryS::ptrs.dev_drive_msgs};
-	usb.start();
-#else
 	// The FUSB302 is on I2C4, which the A53s also use (codec): hold the bus whenever UsbManager may use it, as MP2's
 	// M33. (Constructing it initializes the I2C peripheral.)
 	auto &usb = [&]() -> UsbManager & {
@@ -118,10 +92,9 @@ int main() {
 		usb.start();
 		return usb;
 	}();
-#endif
 
 	//
-	// Controls: so far, USB MIDI to and from the patch
+	// Controls: the panel, and USB MIDI to and from the patch
 	//
 	static PanelControls controls{*index.param_blocks.get()};
 	controls.start();
@@ -157,31 +130,13 @@ int main() {
 
 	bool sd_was_mounted = sd.is_mounted();
 
-#ifdef PROX_EVK
-	bool hdmi_bridge_synced = false;
-#endif
-
 	while (true) {
 		sd.process();
 		storage.process();
 		module_fs_messages.process();
 
-#ifdef PROX_EVK
-		// Once the A53s have the DSI stream running: restart the HDMI bridge's timing generator, so its line timing
-		// starts in step with the stream. (Reset before the DSI clock runs, it came up with lines shifted on some
-		// boots.)
-		if (!hdmi_bridge_synced && index.display_started) {
-			hdmi_bridge_synced = true;
-			mdrivlib::Adv7535 bridge{usb.i2c()};
-			printf("M7: HDMI bridge: timing generator restart %s\n",
-				   bridge.restart_timing_generator() ? "OK" : "FAILED");
-		}
-#endif
-
 		{
-#ifndef PROX_EVK
 			SharedI2CGuard i2c;
-#endif
 			usb.process();
 			auto ds_result = device_settings.process();
 			if (ds_result.has_mode_change)
