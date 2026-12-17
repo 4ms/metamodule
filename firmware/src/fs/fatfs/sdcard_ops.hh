@@ -99,8 +99,11 @@ public:
 		const uint32_t size_bytes = num_sectors * sd.BlockSize;
 		const bool aligned = ((uint32_t)src & 0b11) == 0;
 
-		// FatFS writes its own buffers (FAT, directories, file buffer) one sector at a time, so only
-		// multi-sector writes come from the caller's buffer
+		// FatFS writes its own buffers (FAT, directories, file buffer) one sector at a time, so multi-sector
+		// writes come from the caller's buffer. Except in dir_clear() and f_mkfs(), which write several sectors
+		// from buffers that may be gone right after the call: f_mkfs() and calls that add a directory entry
+		// (f_mkdir(), f_rename(), f_open() that creates a file, f_setlabel()) must never run with
+		// async_write_allowed.
 		if (async_write_allowed && num_sectors > 1 && aligned) {
 			auto ok = sd.start_write_dma({src, size_bytes}, sector_start);
 			return ok ? RES_OK : RES_ERROR;
