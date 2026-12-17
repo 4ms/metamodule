@@ -25,6 +25,20 @@ namespace IntercoreModuleFS
 using FsHandle = uint32_t;
 inline constexpr FsHandle InvalidFsHandle = 0xFFFF'FFFF;
 
+// A FatFs result. FRESULT is a C enum, which isn't fixed-width: arm-none-eabi (MP1's and MP2's cores, prox's M7) makes
+// it a byte, aarch64 (prox's A53s) four. So messages carry it as a uint32_t.
+struct FsResult {
+	uint32_t value{};
+
+	FsResult() = default;
+	FsResult(FRESULT res)
+		: value{static_cast<uint32_t>(res)} {
+	}
+	operator FRESULT() const {
+		return static_cast<FRESULT>(value);
+	}
+};
+
 // File state after an operation, returned by the fs core
 struct FsFileState {
 	uint64_t fptr{};
@@ -39,12 +53,12 @@ struct Open {
 	FsFileState state{};
 	StaticString<255> path;
 	uint8_t access_mode{};
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct Close {
 	FsHandle fil = InvalidFsHandle;
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct Read {
@@ -52,7 +66,7 @@ struct Read {
 	FsFileState state{};
 	InterCoreSpan<char> buffer;
 	uint32_t bytes_read{};
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct GetS {
@@ -68,30 +82,30 @@ struct Seek {
 	FsFileState state{};
 	uint64_t file_offset{};
 	enum class Whence : uint32_t { CurrentPos, Beginning, End } whence{Whence::CurrentPos};
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct OpenDir {
 	FsHandle dir = InvalidFsHandle; // response: valid handle, or Invalid on failure
 	StaticString<255> path;
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct CloseDir {
 	FsHandle dir = InvalidFsHandle;
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct ReadDir {
 	FsHandle dir = InvalidFsHandle;
 	FILINFO info{};
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct Stat {
 	StaticString<255> path;
 	FILINFO info{};
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct FindFirst {
@@ -99,18 +113,18 @@ struct FindFirst {
 	FILINFO info{};
 	StaticString<255> path;
 	StaticString<63> pattern;
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct FindNext {
 	FsHandle dir = InvalidFsHandle;
 	FILINFO info{};
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct MkDir {
 	StaticString<255> path;
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct Write {
@@ -118,19 +132,19 @@ struct Write {
 	FsFileState state{};
 	InterCoreSpan<const char> buffer;
 	uint32_t bytes_written{};
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct Sync {
 	FsHandle fil = InvalidFsHandle;
 	FsFileState state{};
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct Trunc {
 	FsHandle fil = InvalidFsHandle;
 	FsFileState state{};
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct Puts {
@@ -142,19 +156,19 @@ struct Puts {
 
 struct Unlink {
 	StaticString<255> path;
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct Rename {
 	StaticString<255> old_path;
 	StaticString<255> new_path;
-	FRESULT res{};
+	FsResult res{};
 };
 
 struct Utime {
 	StaticString<255> path;
 	FILINFO info{};
-	FRESULT res{};
+	FsResult res{};
 };
 
 // Business logic uses the std::variant (std::visit etc.); the shared-memory

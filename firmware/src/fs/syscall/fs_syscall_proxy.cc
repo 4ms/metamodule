@@ -71,7 +71,7 @@ uint64_t FsSyscallProxy::seek(FIL *fil, int offset, int whence) {
 			FsHandleCache::update_state(*fil, response->state);
 			fs_trace("A7: seek response: f_tell is %llu\n", response->state.fptr);
 		} else
-			pr_err("A7: seek responded with error: %d\n", response->res);
+			pr_err("A7: seek responded with error: %d\n", int(response->res));
 
 		return response->state.fptr;
 	}
@@ -111,7 +111,7 @@ std::optional<size_t> FsSyscallProxy::read(FIL *fil, std::span<char> buffer) {
 		total_read += response->bytes_read;
 
 		if (response->res != FR_OK) {
-			pr_err("A7: read responded with error: %d\n", response->res);
+			pr_err("A7: read responded with error: %d\n", int(response->res));
 			// What was read already is in buffer
 			if (total_read > 0)
 				return total_read;
