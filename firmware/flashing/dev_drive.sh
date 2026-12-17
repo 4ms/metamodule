@@ -56,7 +56,7 @@ label=$DEFAULT_LABEL
 
 for arg in "$@"; do
 	case "$arg" in
-		*.mmplugin | *.yml) files+=("$arg") ;;
+		*.mm2plugin | *.mmplugin | *.yml) files+=("$arg") ;;
 		/dev/*) [[ -z $console ]] && console=$arg || usage ;;
 		*) label=$arg ;;
 	esac
