@@ -157,6 +157,18 @@ uint32_t USBH_LL_GetLastXferSize(USBH_HandleTypeDef *phost, uint8_t pipe) {
 	return ch < 0 ? 0 : HAL_HCD_HC_GetXferCount(hcd(phost), ch);
 }
 
+// (The library asks this only after an OUT transfer ended in USBH_URB_NOTREADY, which the driver never reports: it
+// retries NAKs, and resumes after transaction errors, itself)
+USBH_StatusTypeDef USBH_LL_GetOutProgress(USBH_HandleTypeDef *phost, uint8_t pipe, uint32_t *acked) {
+	auto ch = channel(phost, pipe);
+	if (ch < 0)
+		return USBH_FAIL;
+	if (hcd(phost)->hc[ch].busy)
+		return USBH_BUSY;
+	*acked = HAL_HCD_HC_GetXferCount(hcd(phost), ch);
+	return USBH_OK;
+}
+
 USBH_StatusTypeDef USBH_LL_OpenPipe(USBH_HandleTypeDef *phost,
 									uint8_t pipe,
 									uint8_t epnum,

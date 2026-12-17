@@ -314,7 +314,7 @@ public:
 		hhcd.Instance = USB_OTG1;
 		hhcd.Init.Host_channels = HCD_NUM_CHANNELS;
 		hhcd.Init.speed = HCD_SPEED_HIGH;
-		hhcd.Init.dma_enable = DISABLE; // (it does DMA, but from its own bounce buffers: any buffer will do)
+		hhcd.Init.dma_enable = USBH_OTG_DMA; // (the library moves many packets per transfer: see usb_hcd.h)
 
 		// Link The driver to the stack (the root port's handle), and the handles to the driver
 		hhcd.pData = &usbhost;
