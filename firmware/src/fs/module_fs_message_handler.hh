@@ -2,6 +2,7 @@
 #include "core_intercom/intercore_modulefs_message.hh"
 #include "drivers/inter_core_comm.hh"
 #include "fs/fatfs/fat_file_io.hh"
+#include "fs/fatfs/sdcard_ops.hh"
 #include "fs/fs_object_table.hh"
 #include "util/overloaded.hh"
 #include <optional>
@@ -12,13 +13,27 @@ namespace MetaModule
 struct ModuleFSMessageHandler {
 
 	ModuleFSMessageHandler(IntercoreModuleFS::IccMessage *shared_message_core0,
-						   IntercoreModuleFS::IccMessage *shared_message_core1)
-		: intercore_comm_core0{*shared_message_core0}
-		, intercore_comm_core1{*shared_message_core1} {
+						   IntercoreModuleFS::IccMessage *shared_message_core1,
+						   SDCardOps<SDCardConf> &sdcard)
+		: core0{*shared_message_core0}
+		, core1{*shared_message_core1}
+		, sdcard{sdcard} {
 	}
 
-	mdrivlib::InterCoreComm<mdrivlib::ICCRoleType::Responder, IntercoreModuleFS::IccMessage, 2> intercore_comm_core0;
-	mdrivlib::InterCoreComm<mdrivlib::ICCRoleType::Responder, IntercoreModuleFS::IccMessage, 3> intercore_comm_core1;
+	// A Write response is held back until the SD Card has read the request's buffer. No other
+	// request is handled meanwhile, so a failed transfer is reported to the write it belongs to.
+	template<uint32_t Chan>
+	struct CoreChannel {
+		mdrivlib::InterCoreComm<mdrivlib::ICCRoleType::Responder, IntercoreModuleFS::IccMessage, Chan> comm;
+		std::optional<IntercoreModuleFS::Message> pending;
+	};
+
+	CoreChannel<2> core0;
+	CoreChannel<3> core1;
+	SDCardOps<SDCardConf> &sdcard;
+
+	// Restored if the write's data did not reach the card
+	FIL fil_before_write{};
 
 	// This core owns all FatFs objects; clients refer to them by FsHandle.
 	// Both A7/A35 cores' requests share these tables.
@@ -28,18 +43,64 @@ struct ModuleFSMessageHandler {
 	FsObjectTable<DIR, MaxOpenDirs> open_dirs;
 
 	void process() {
-		auto process_core = [this](auto &comm) {
-			// Shared representation -> std::variant for the business logic, and back
-			IntercoreModuleFS::Message message = comm.get_new_message().to_variant();
+		if (!send_pending(core0) || !send_pending(core1))
+			return;
 
-			if (auto response = handle_fatfs_message(message)) {
-				while (!comm.send_message(IntercoreModuleFS::IccMessage{*response}))
-					;
+		// Leave the next request in the queue until the card has programmed the last write
+		if (sdcard.busy())
+			return;
+
+		process_core(core0);
+		if (!core0.pending)
+			process_core(core1);
+	}
+
+	// Returns false while the held-back response still waits for the SD Card
+	bool send_pending(auto &core) {
+		if (core.pending) {
+			if (sdcard.buffer_in_use())
+				return false;
+			send(core, finish(*core.pending));
+			core.pending.reset();
+		}
+		return true;
+	}
+
+	void process_core(auto &core) {
+		// Shared representation -> std::variant for the business logic, and back (send())
+		IntercoreModuleFS::Message message = core.comm.get_new_message().to_variant();
+
+		if (auto response = handle_fatfs_message(message)) {
+			if (sdcard.buffer_in_use())
+				core.pending = std::move(response);
+			else
+				send(core, finish(*response));
+		}
+	}
+
+	IntercoreModuleFS::Message &finish(IntercoreModuleFS::Message &response) {
+		if (auto write = std::get_if<IntercoreModuleFS::Write>(&response)) {
+			if (sdcard.take_transfer_error()) {
+				write->res = FR_DISK_ERR;
+				write->bytes_written = 0;
+
+				// f_write() didn't see the error. Truncate the clusters it appended, if any, and
+				// restore the file pointer.
+				if (auto *fil = open_files.get(write->fil)) {
+					const auto size_before = fil_before_write.obj.objsize;
+					if (!(fil->obj.objsize > size_before && f_lseek(fil, size_before) == FR_OK &&
+						  f_truncate(fil) == FR_OK && f_lseek(fil, fil_before_write.fptr) == FR_OK))
+						*fil = fil_before_write;
+					write->state = file_state(*fil);
+				}
 			}
-		};
+		}
+		return response;
+	}
 
-		process_core(intercore_comm_core0);
-		process_core(intercore_comm_core1);
+	void send(auto &core, IntercoreModuleFS::Message const &response) {
+		while (!core.comm.send_message(IntercoreModuleFS::IccMessage{response}))
+			;
 	}
 
 	static IntercoreModuleFS::FsFileState file_state(FIL &fil) {
@@ -230,6 +291,9 @@ struct ModuleFSMessageHandler {
 				[&](IntercoreModuleFS::Write &msg) {
 					if (auto *fil = get_file(msg)) {
 						UINT bytes_written = 0;
+						fil_before_write = *fil;
+						// The A7 doesn't reuse the buffer until it gets the response
+						SDCardOps<SDCardConf>::AsyncWriteScope async{sdcard};
 						msg.res = f_write(fil, msg.buffer.data(), msg.buffer.size(), &bytes_written);
 						msg.bytes_written = bytes_written;
 						msg.state = file_state(*fil);

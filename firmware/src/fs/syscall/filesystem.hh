@@ -31,6 +31,7 @@ void rewinddir(DIR *dir);
 int closedir(DIR *dir);
 
 int mkdir(const char *path);
+int unlink(const char *path);
 
 }; // namespace Filesystem
 

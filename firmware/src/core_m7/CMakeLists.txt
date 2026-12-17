@@ -25,6 +25,14 @@ if(M7_EXTRA_DEFS)
   add_compile_definitions(${M7_EXTRA_DEFS})
 endif()
 
+# The USB host library's MSC transfers one packet per URB, not many (src/usb/usbh_conf.h): our host controller's
+# driver moves each transfer through a bounce buffer smaller than the library's multi-packet URBs
+add_compile_definitions(USBH_OTG_DMA=0U)
+
+# MSC's zero-copy READs and WRITEs (usbd_msc_scsi.c): at most what one of the device controller's transfer descriptors
+# moves (mdrivlib's target/imx8mn/drivers/usb_pcd.cc: MaxTransfer)
+add_compile_definitions(MSC_DIRECT_MAX_XFER=16384U)
+
 set(MDRIVLIB ${FWDIR}/lib/mdrivlib)
 set(MCUX ${FWDIR}/lib/mcux-drivers)
 set(USBDEV_LIBDIR ${FWDIR}/lib/stm32-usb-device-lib)

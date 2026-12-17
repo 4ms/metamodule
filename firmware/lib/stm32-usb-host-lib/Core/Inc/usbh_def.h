@@ -190,6 +190,10 @@ extern "C" {
 
 #define USBH_MAX_ERROR_COUNT                               0x02U
 
+#ifndef USBH_NAK_SOF_COUNT
+#define USBH_NAK_SOF_COUNT                                 0x01U
+#endif /* USBH_NAK_SOF_COUNT */
+
 #if (USBH_USE_OS == 1U)
 #define MSGQUEUE_OBJECTS                                   0x10U
 #endif
@@ -399,7 +403,8 @@ typedef enum
   USBH_URB_NOTREADY,
   USBH_URB_NYET,
   USBH_URB_ERROR,
-  USBH_URB_STALL
+  USBH_URB_STALL,
+  USBH_URB_NAK_WAIT
 } USBH_URBStateTypeDef;
 
 typedef enum
@@ -430,8 +435,10 @@ typedef struct
 /* Attached device structure */
 typedef struct
 {
-  uint8_t                           CfgDesc_Raw[USBH_MAX_SIZE_CONFIGURATION];
-  uint8_t                           Data[USBH_MAX_DATA_BUFFER];
+  /* MetaModule: control transfers read descriptors straight into these. With the
+     OTG core in DMA mode, a buffer must be word-aligned. */
+  uint8_t                           CfgDesc_Raw[USBH_MAX_SIZE_CONFIGURATION] __attribute__((aligned(4)));
+  uint8_t                           Data[USBH_MAX_DATA_BUFFER] __attribute__((aligned(4)));
   uint8_t                           address;
   uint8_t                           speed;
   uint8_t                           EnumCnt;
@@ -490,6 +497,10 @@ typedef struct _USBH_HandleTypeDef
   uint32_t              ClassNumber;
   uint32_t              Pipes[16];
   uint32_t         Timer;
+#if defined (USBH_IN_NAK_PROCESS) && (USBH_IN_NAK_PROCESS == 1U)
+  uint32_t              NakTimer;
+  uint32_t              NakTimeout;
+#endif /* defined (USBH_IN_NAK_PROCESS) && (USBH_IN_NAK_PROCESS == 1U) */
   uint32_t              Timeout;
   uint8_t               id;
   /* 4ms: a handle for a device behind a hub (usb/hub_host.hh), which shares the host controller with the root port's

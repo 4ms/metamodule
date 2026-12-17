@@ -29,6 +29,10 @@ endif()
 # host moves on to the status stage), so the USB device library must not split it into packets
 add_compile_definitions(USBD_AVOID_PACKET_SPLIT_MPS)
 
+# The USB host library's MSC transfers one packet per URB, as before its DMA mode (src/usb/usbh_conf.h), which needs
+# USBH_LL_GetOutProgress() and hasn't been tried on the xHCI driver
+add_compile_definitions(USBH_OTG_DMA=0U)
+
 set(MDRIVLIB ${FWDIR}/lib/mdrivlib)
 set(USBDEV_LIBDIR ${FWDIR}/lib/stm32-usb-device-lib)
 set(USBHOST_LIBDIR ${FWDIR}/lib/stm32-usb-host-lib)

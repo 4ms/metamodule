@@ -80,8 +80,8 @@ int FsSyscallProxy::puts(FIL *, std::string_view) {
 	return -1;
 }
 
-bool FsSyscallProxy::unlink(std::string_view) {
-	return false;
+FRESULT FsSyscallProxy::unlink(std::string_view) {
+	return FR_NOT_READY;
 }
 
 bool FsSyscallProxy::rename(std::string_view, std::string_view) {

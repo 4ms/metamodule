@@ -133,6 +133,8 @@ USBH_StatusTypeDef   USBH_LL_OpenPipe(USBH_HandleTypeDef *phost,
                                       uint8_t ep_type,
                                       uint16_t mps);
 
+USBH_StatusTypeDef USBH_LL_ActivatePipe(USBH_HandleTypeDef *phost, uint8_t pipe);
+
 USBH_StatusTypeDef   USBH_LL_ClosePipe(USBH_HandleTypeDef *phost,
                                        uint8_t pipe);
 
@@ -156,6 +158,11 @@ USBH_StatusTypeDef USBH_LL_SetToggle(USBH_HandleTypeDef *phost,
                                      uint8_t pipe, uint8_t toggle);
 
 uint8_t USBH_LL_GetToggle(USBH_HandleTypeDef *phost, uint8_t pipe);
+
+/* MetaModule: DMA mode only. For an OUT URB that ended in USBH_URB_NOTREADY: USBH_BUSY
+   while the pipe's channel is still running, else USBH_OK with *acked set to the bytes
+   the device acknowledged, and the pipe's toggle set for submitting the rest. */
+USBH_StatusTypeDef USBH_LL_GetOutProgress(USBH_HandleTypeDef *phost, uint8_t pipe, uint32_t *acked);
 
 void                 USBH_LL_PortDisabled(USBH_HandleTypeDef *phost);
 void                 USBH_LL_PortEnabled(USBH_HandleTypeDef *phost);

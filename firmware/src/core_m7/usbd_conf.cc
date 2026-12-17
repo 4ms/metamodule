@@ -37,7 +37,8 @@ DMA_NC PCD_HandleTypeDef hpcd;
 
 namespace
 {
-// Every transfer the classes ask for fits (CDC, MIDI, and MSC packets are at most 512 bytes)
+// The transfers to and from our own (cached) memory fit: CDC, MIDI, and MSC packets are at most 512 bytes. (MSC's
+// zero-copy READs and WRITEs, of up to MSC_DIRECT_MAX_XFER, are to and from the developer drive, which isn't cached.)
 constexpr uint32_t BounceBufferSize = 512;
 
 struct OutTransfer {
@@ -57,6 +58,13 @@ bool is_dma_nc(const void *p) {
 bool is_tcm(const void *p) {
 	auto addr = reinterpret_cast<uintptr_t>(p);
 	return addr < 0x40000000;
+}
+
+// Memory we don't cache, so the controller can receive into it directly: .dma_nc, and the A53s' memory (MPU region 1
+// in system_init.cc: the developer drive is there)
+bool is_uncached(const void *p) {
+	auto addr = reinterpret_cast<uintptr_t>(p);
+	return is_dma_nc(p) || (addr >= 0x40000000 && addr < 0x80000000);
 }
 
 } // namespace
@@ -236,7 +244,7 @@ USBD_StatusTypeDef USBD_LL_PrepareReceive(USBD_HandleTypeDef *pdev, uint8_t ep_a
 	if (epnum == 0 && size == 0 && hpcd->OUT_ep[0].busy)
 		return HAL_PCD_EP_Receive(hpcd, ep_addr, pbuf, size) == HAL_OK ? USBD_OK : USBD_BUSY;
 
-	if (size == 0 || is_dma_nc(pbuf)) {
+	if (size == 0 || is_uncached(pbuf)) {
 		xfer.dst = nullptr;
 	} else {
 		if (size > BounceBufferSize) {

@@ -436,6 +436,14 @@ static USBH_StatusTypeDef USBH_MSC_Process(USBH_HandleTypeDef *phost)
                 USBH_UsrLog("Block number : %u", (unsigned int)(MSC_Handle->unit[MSC_Handle->current_lun].capacity.block_nbr));
                 USBH_UsrLog("Block Size   : %u", (unsigned int)(MSC_Handle->unit[MSC_Handle->current_lun].capacity.block_size));
               }
+#ifdef USBH_MSC_BLOCK_SIZE
+              if (MSC_Handle->unit[MSC_Handle->current_lun].capacity.block_size != USBH_MSC_BLOCK_SIZE)
+              {
+                USBH_ErrLog("MSC block size %u is not supported (only %u): reads and writes will fail",
+                            (unsigned int)MSC_Handle->unit[MSC_Handle->current_lun].capacity.block_size,
+                            (unsigned int)USBH_MSC_BLOCK_SIZE);
+              }
+#endif
               MSC_Handle->unit[MSC_Handle->current_lun].state = MSC_IDLE;
               MSC_Handle->unit[MSC_Handle->current_lun].error = MSC_OK;
               MSC_Handle->current_lun++;
@@ -823,6 +831,17 @@ USBH_StatusTypeDef USBH_MSC_Read(USBH_HandleTypeDef *phost,
     return  USBH_FAIL;
   }
 
+#ifdef USBH_MSC_BLOCK_SIZE
+  /* MetaModule: the transfer is length * block_size bytes, the block size being
+     whatever the drive reported in READ CAPACITY. Callers size their buffers
+     for USBH_MSC_BLOCK_SIZE, so a drive reporting any other size (or a corrupt
+     READ CAPACITY reply) would make the core write or read past the buffer. */
+  if (MSC_Handle->unit[lun].capacity.block_size != USBH_MSC_BLOCK_SIZE)
+  {
+    return  USBH_FAIL;
+  }
+#endif
+
   MSC_Handle->unit[lun].state = MSC_READ;
 
   (void)USBH_MSC_SCSI_Read(phost, lun, address, pbuf, length);
@@ -868,6 +887,17 @@ USBH_StatusTypeDef USBH_MSC_Write(USBH_HandleTypeDef *phost,
   {
     return  USBH_FAIL;
   }
+
+#ifdef USBH_MSC_BLOCK_SIZE
+  /* MetaModule: the transfer is length * block_size bytes, the block size being
+     whatever the drive reported in READ CAPACITY. Callers size their buffers
+     for USBH_MSC_BLOCK_SIZE, so a drive reporting any other size (or a corrupt
+     READ CAPACITY reply) would make the core write or read past the buffer. */
+  if (MSC_Handle->unit[lun].capacity.block_size != USBH_MSC_BLOCK_SIZE)
+  {
+    return  USBH_FAIL;
+  }
+#endif
 
   MSC_Handle->unit[lun].state = MSC_WRITE;
 

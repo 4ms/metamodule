@@ -323,10 +323,23 @@ void rewinddir(DIR *dir) {
 }
 
 int closedir(DIR *dir) {
-	if (!dir)
+	auto dirdesc = FileDescManager::dirdesc(dir);
+	if (!dirdesc)
 		return -1;
 
-	return FileDescManager::dealloc_dir(dir) ? 0 : -1;
+	// Close it in FatFS, which releases its lock slot (FF_FS_LOCK)
+	bool closed = false;
+	if (dirdesc->vol == Volume::RamDisk && mRamdisk)
+		closed = mRamdisk->closedir(dirdesc->dir);
+
+	else if (dirdesc->vol == Volume::SDCard || dirdesc->vol == Volume::USB)
+		closed = fs_proxy.closedir(dirdesc->dir);
+
+	// Free the descriptor even if FatFS failed to close the dir (e.g. the disk was removed)
+	if (!FileDescManager::dealloc_dir(dirdesc))
+		return -1;
+
+	return closed ? 0 : -1;
 }
 
 int mkdir(const char *fullpath) {
@@ -383,6 +396,66 @@ int mkdir(const char *fullpath) {
 
 	if (res != FR_EXIST)
 		pr_err("mkdir(%s) failed: %d\n", fullpath, (int)res);
+
+	return -1;
+}
+
+int unlink(const char *fullpath) {
+	auto [path, volume] = split_volume(fullpath);
+
+	if (volume != Volume::SDCard && volume != Volume::USB) {
+		pr_err("unlink(%s): deleting files is only supported on SD Card and USB drives\n", fullpath);
+		errno = EACCES;
+		return -1;
+	}
+
+	if (path.empty()) {
+		// Can't delete the volume root
+		errno = EISDIR;
+		return -1;
+	}
+
+	// The M4 needs the volume prefix to pick the drive
+	auto res = fs_proxy.unlink(make_full_path(volume, path));
+
+	switch (res) {
+		case FR_OK:
+			return 0;
+		case FR_NO_FILE:
+		case FR_NO_PATH:
+			errno = ENOENT;
+			break;
+		case FR_INVALID_NAME:
+			errno = EINVAL;
+			break;
+		case FR_DENIED:
+			// A read-only file, or a directory that isn't empty
+			errno = EACCES;
+			break;
+		case FR_LOCKED:
+			// The file is open
+			errno = EBUSY;
+			break;
+		case FR_WRITE_PROTECTED:
+			errno = EROFS;
+			break;
+		case FR_TIMEOUT:
+			errno = ETIMEDOUT;
+			break;
+		case FR_DISK_ERR: // what a missing USB drive reports
+		case FR_NOT_READY:
+		case FR_INVALID_DRIVE:
+		case FR_NOT_ENABLED:
+		case FR_NO_FILESYSTEM:
+			errno = ENODEV;
+			break;
+		default:
+			errno = EIO;
+			break;
+	}
+
+	if (res != FR_NO_FILE)
+		pr_err("unlink(%s) failed: %d\n", fullpath, (int)res);
 
 	return -1;
 }

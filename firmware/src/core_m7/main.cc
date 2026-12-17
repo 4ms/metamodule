@@ -119,8 +119,8 @@ int main() {
 	printf("M7: patch storage ready (%lu ms)\n", (unsigned long)(HAL_GetTick() - start));
 
 	// Modules' libc file access on the SD card and USB drive (fopen("sdc:/..."), etc), as MP1's M4
-	static ModuleFSMessageHandler module_fs_messages{SharedMemoryS::ptrs.icc_modulefs_message_core0,
-													 SharedMemoryS::ptrs.icc_modulefs_message_core1};
+	static ModuleFSMessageHandler module_fs_messages{
+		SharedMemoryS::ptrs.icc_modulefs_message_core0, SharedMemoryS::ptrs.icc_modulefs_message_core1, sd.get_ops()};
 
 	// USB settings from the GUI, and the connection status for it (same as MP1's M4 and MP2's M33 main loops)
 	static DeviceSettingsMessages device_settings{SharedMemoryS::ptrs.icc_device_settings_message};

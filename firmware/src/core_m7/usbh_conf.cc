@@ -235,6 +235,16 @@ uint8_t USBH_LL_GetToggle(USBH_HandleTypeDef *phost, uint8_t pipe) {
 	return hc.ep_is_in ? hc.toggle_in : hc.toggle_out;
 }
 
+// The controller retries a NAKed transfer by itself (it never reports a NAK), so a pipe never waits in
+// USBH_URB_NAK_WAIT: nothing to set up or re-activate
+USBH_StatusTypeDef USBH_LL_ActivatePipe(USBH_HandleTypeDef *, uint8_t) {
+	return USBH_OK;
+}
+
+USBH_StatusTypeDef USBH_LL_SetNakWait(USBH_HandleTypeDef *, uint8_t, uint8_t) {
+	return USBH_OK;
+}
+
 void USBH_Delay(uint32_t Delay) {
 	HAL_Delay(Delay);
 }

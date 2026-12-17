@@ -59,6 +59,7 @@ typedef enum {
 	URB_NYET,
 	URB_ERROR,
 	URB_STALL,
+	URB_NAK_WAIT,
 } USB_OTG_URBStateTypeDef;
 
 /**
@@ -196,6 +197,11 @@ typedef struct {
 	uint32_t dma_addr; /*!< 32 bits aligned transfer buffer address.                                   */
 
 	uint32_t ErrCnt; /*!< Host channel error count.                                                  */
+
+	uint32_t NakCnt; /*!< Host channel NAK count.                                                    */
+
+	uint8_t NakWait; /*!< MetaModule: set with HAL_HCD_HC_SetNakWait(). A bulk IN channel waits in
+	                      URB_NAK_WAIT after HAL_HCD_CHANNEL_NAK_COUNT NAKs                        */
 
 	USB_OTG_URBStateTypeDef urb_state; /*!< URB state.
 											This parameter can be any value of @ref USB_OTG_URBStateTypeDef */
@@ -494,6 +500,7 @@ HAL_StatusTypeDef USB_HC_StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_HCTypeDe
 
 uint32_t USB_HC_ReadInterrupt(USB_OTG_GlobalTypeDef *USBx);
 HAL_StatusTypeDef USB_HC_Halt(USB_OTG_GlobalTypeDef *USBx, uint8_t hc_num);
+HAL_StatusTypeDef USB_HC_Activate(const USB_OTG_GlobalTypeDef *USBx, uint8_t ch_num, uint8_t ch_dir);
 HAL_StatusTypeDef USB_DoPing(USB_OTG_GlobalTypeDef *USBx, uint8_t ch_num);
 HAL_StatusTypeDef USB_StopHost(USB_OTG_GlobalTypeDef *USBx);
 HAL_StatusTypeDef USB_ActivateRemoteWakeup(USB_OTG_GlobalTypeDef *USBx);

@@ -10,6 +10,9 @@
 #pragma once
 #include "usbh_core.h"
 
+// Defined in usbh_conf.cc. Not part of the ST USB host library.
+USBH_StatusTypeDef USBH_LL_SetNakWait(USBH_HandleTypeDef *phost, uint8_t pipe, uint8_t enable);
+
 struct EndPoint {
 	uint16_t addr;
 	uint16_t size;
@@ -95,6 +98,13 @@ public:
 
 	void set_toggle(const EndPoint &ep, uint8_t toggle_val) {
 		USBH_LL_SetToggle(phost, ep.pipe, toggle_val);
+	}
+
+	// Bulk IN only: after a few NAKs the pipe waits in USBH_URB_NAK_WAIT until the
+	// class calls USBH_ActivatePipe(), instead of the HAL polling the device as fast
+	// as it answers NAK. Call after open_pipe(), which turns it off.
+	void set_nak_wait(const EndPoint &ep, bool enable) {
+		USBH_LL_SetNakWait(phost, ep.pipe, enable ? 1 : 0);
 	}
 
 	void close_and_free_pipe(EndPoint &ep) {

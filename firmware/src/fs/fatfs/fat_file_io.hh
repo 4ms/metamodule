@@ -444,6 +444,8 @@ public:
 				action(fno.fname, timestamp, fno.fsize);
 			}
 		}
+
+		f_closedir(&dj);
 		return true;
 	}
 
@@ -475,6 +477,9 @@ public:
 
 			action(fno.fname, timestamp, fno.fsize, entry_type);
 		}
+
+		// Releases the dir's lock slot (FF_FS_LOCK)
+		f_closedir(&dj);
 		return true;
 	}
 

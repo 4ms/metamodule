@@ -4,10 +4,17 @@
 #include "usbh_conf.h"
 #include "usbh_def.h"
 #include "usbh_msc.h"
+#include <algorithm>
+
+static_assert(USBH_MSC_BLOCK_SIZE == FF_MAX_SS, "USB MSC block size must match the FatFS sector size");
 
 class MSCOps : public DiskOps {
 	USBH_HandleTypeDef *usbh; // the handle the drive is on (set_host())
-	alignas(8) uint32_t scratch[FF_MAX_SS / 4];
+	// With the OTG core in DMA mode, a transfer buffer must be word-aligned.
+	// FatFS can pass any buffer (e.g. a plugin's f_read into a char array), so
+	// unaligned ones go through this bounce buffer, a few sectors at a time.
+	static constexpr uint32_t ScratchSectors = 4;
+	alignas(8) uint32_t scratch[ScratchSectors * FF_MAX_SS / 4];
 	bool is_mounted_ = false;
 
 public:
@@ -56,20 +63,17 @@ public:
 		USBH_StatusTypeDef status = USBH_OK;
 		uint8_t lun = 0; //????
 
-		const bool is_unaligned = ((DWORD)dst & 3) || (((HCD_HandleTypeDef *)usbh->pData)->Init.dma_enable);
+		const bool is_unaligned = ((DWORD)dst & 3);
 		const uint32_t total_sectors = num_sectors;
 
 		if (is_unaligned) {
-			// TODO break up these reads into larger chunks (larger scratch area, and read N sectors each time).
-			// E.g. a 9MB file is broken up into 18k single-sector transfers currently,
-			// which may be the reason we see failure with large unaligned reads.
-			while ((num_sectors--) && (status == USBH_OK)) {
-				status = USBH_MSC_Read(usbh, lun, sector_start + num_sectors, (uint8_t *)scratch, 1);
+			for (uint32_t done = 0; done < total_sectors && status == USBH_OK;) {
+				const uint32_t n = std::min(total_sectors - done, ScratchSectors);
+				status = USBH_MSC_Read(usbh, lun, sector_start + done, (uint8_t *)scratch, n);
 
 				if (status == USBH_OK) {
-					memcpy(&dst[num_sectors * FF_MAX_SS], scratch, FF_MAX_SS);
-				} else {
-					break;
+					memcpy(&dst[done * FF_MAX_SS], scratch, n * FF_MAX_SS);
+					done += n;
 				}
 			}
 		} else {
@@ -112,15 +116,13 @@ public:
 		USBH_StatusTypeDef status = USBH_OK;
 		uint8_t lun = 0; //????
 
-		if (((DWORD)src & 3) || (((HCD_HandleTypeDef *)usbh->pData)->Init.dma_enable)) {
+		if ((DWORD)src & 3) {
+			for (uint32_t done = 0; done < num_sectors && status == USBH_OK;) {
+				const uint32_t n = std::min(num_sectors - done, ScratchSectors);
+				memcpy(scratch, &src[done * FF_MAX_SS], n * FF_MAX_SS);
 
-			while (num_sectors--) {
-				memcpy(scratch, &src[num_sectors * FF_MAX_SS], FF_MAX_SS);
-
-				status = USBH_MSC_Write(usbh, lun, sector_start + num_sectors, (BYTE *)scratch, 1);
-				if (status == USBH_FAIL) {
-					break;
-				}
+				status = USBH_MSC_Write(usbh, lun, sector_start + done, (BYTE *)scratch, n);
+				done += n;
 			}
 		} else {
 			status = USBH_MSC_Write(usbh, lun, sector_start, (BYTE *)src, num_sectors);

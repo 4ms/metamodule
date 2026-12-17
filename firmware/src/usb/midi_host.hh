@@ -37,7 +37,7 @@ class MidiHost {
 	//   and from tx_callback (which fires inside USBH_Process)
 	using MidiEventPacket = std::array<uint8_t, 4>;
 	LockFreeFifoSpsc<MidiEventPacket, 512> tx_fifo;
-	std::array<uint8_t, 512> tx_buf{}; // staging for the one in-flight transfer
+	alignas(4) std::array<uint8_t, 512> tx_buf{}; // staging for the one in-flight transfer (DMA: word-aligned)
 	bool tx_in_flight = false;		   // main-loop context only
 
 	// Drain the FIFO into one transfer if none is in flight. Main loop only.

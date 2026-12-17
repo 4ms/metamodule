@@ -297,22 +297,23 @@ FRESULT FsSyscallProxy::mkdir(std::string_view path) {
 	return FR_TIMEOUT;
 }
 
-bool FsSyscallProxy::unlink(std::string_view path) {
-	if (path.length() == 0)
-		return false;
+FRESULT FsSyscallProxy::unlink(std::string_view path) {
+	// A path too long for the message would be truncated, deleting the wrong file
+	if (path.length() == 0 || path.length() > decltype(IntercoreModuleFS::Unlink::path)::capacity)
+		return FR_INVALID_NAME;
 
 	auto msg = IntercoreModuleFS::Unlink{
 		.path = path,
 	};
 
-	fs_trace("A7: unlink %.*s\n", path.data(), path.size());
+	fs_trace("A7: unlink %.*s\n", (int)path.size(), path.data());
 
 	if (auto response = impl->get_response_or_timeout<IntercoreModuleFS::Unlink>(msg, 2000)) {
-		return response->res == FR_OK;
+		return response->res;
 	}
 
 	pr_err("Failed to send unlink request\n");
-	return false;
+	return FR_TIMEOUT;
 }
 
 // TODO: implement these and provide a public API

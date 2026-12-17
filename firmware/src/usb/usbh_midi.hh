@@ -140,7 +140,7 @@ struct MidiStreamingHandle {
 	MidiStreamRxCallbackType rx_callback = _default_rx_cb;
 	MidiStreamTxCallbackType tx_callback = _default_tx_cb;
 
-	uint8_t rx_buffer[MidiStreamingBufferSize];
+	alignas(4) uint8_t rx_buffer[MidiStreamingBufferSize]; // OTG DMA target: word-aligned
 
 	// In/out jack ids and names, collected during the class-request phase.
 	MidiJackCollection jacks;

@@ -78,6 +78,15 @@ int _write(int fd, const char *ptr, int len) {
 	return res;
 }
 
+int _unlink(const char *path) {
+	auto res = MetaModule::Filesystem::unlink(path);
+	if (res < 0) {
+		pr_dbg("unlink(%s) returned %d\n", path, res);
+		// Can debug fs errors here
+	}
+	return res;
+}
+
 // Not a newlib syscall: newlib declares mkdir() in sys/stat.h but leaves it to the host
 int mkdir(const char *path, mode_t /*mode*/) {
 	auto res = MetaModule::Filesystem::mkdir(path);

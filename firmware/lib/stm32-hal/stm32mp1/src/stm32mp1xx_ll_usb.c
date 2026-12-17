@@ -55,6 +55,26 @@
 /* Private macro -------------------------------------------------------------*/
 /* Private variables ---------------------------------------------------------*/
 /* Private function prototypes -----------------------------------------------*/
+
+#if defined(CORE_CM4)
+/* MetaModule: the OTG core's DMA is a bus master outside the Cortex-M4, so it
+ * sees the MCU SRAMs and RETRAM at their system addresses (0x30000000,
+ * 0x38000000), not at the M4's own aliases (0x10000000, 0x00000000). Buffers
+ * in the M4's .data (e.g. the PCD handle, which holds the EP0 setup buffer) are
+ * at the alias. */
+static inline uint32_t USB_DmaAddr(uint32_t addr)
+{
+	if ((addr >= 0x10000000U) && (addr < 0x10060000U)) {
+		return addr + 0x20000000U; /* SRAM1-4 */
+	}
+	if (addr < 0x00010000U) {
+		return addr + 0x38000000U; /* RETRAM */
+	}
+	return addr;
+}
+#else
+#define USB_DmaAddr(addr) (addr)
+#endif
 /* Private functions ---------------------------------------------------------*/
 #if defined(USB_OTG_FS) || defined(USB_OTG_HS)
 static HAL_StatusTypeDef USB_CoreReset(USB_OTG_GlobalTypeDef *USBx);
@@ -687,7 +707,7 @@ HAL_StatusTypeDef USB_EPStartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_EPTypeDef
 
 		if (dma == 1U) {
 			if ((uint32_t)ep->dma_addr != 0U) {
-				USBx_INEP(epnum)->DIEPDMA = (uint32_t)(ep->dma_addr);
+				USBx_INEP(epnum)->DIEPDMA = USB_DmaAddr((uint32_t)(ep->dma_addr));
 			}
 
 			if (ep->type == EP_TYPE_ISOC) {
@@ -742,7 +762,7 @@ HAL_StatusTypeDef USB_EPStartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_EPTypeDef
 
 		if (dma == 1U) {
 			if ((uint32_t)ep->xfer_buff != 0U) {
-				USBx_OUTEP(epnum)->DOEPDMA = (uint32_t)(ep->xfer_buff);
+				USBx_OUTEP(epnum)->DOEPDMA = USB_DmaAddr((uint32_t)(ep->xfer_buff));
 			}
 		}
 
@@ -802,7 +822,7 @@ HAL_StatusTypeDef USB_EP0StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_EPTypeDe
 
 		if (dma == 1U) {
 			if ((uint32_t)ep->dma_addr != 0U) {
-				USBx_INEP(epnum)->DIEPDMA = (uint32_t)(ep->dma_addr);
+				USBx_INEP(epnum)->DIEPDMA = USB_DmaAddr((uint32_t)(ep->dma_addr));
 			}
 
 			/* EP enable, IN data in FIFO */
@@ -833,7 +853,7 @@ HAL_StatusTypeDef USB_EP0StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_EPTypeDe
 
 		if (dma == 1U) {
 			if ((uint32_t)ep->xfer_buff != 0U) {
-				USBx_OUTEP(epnum)->DOEPDMA = (uint32_t)(ep->xfer_buff);
+				USBx_OUTEP(epnum)->DOEPDMA = USB_DmaAddr((uint32_t)(ep->xfer_buff));
 			}
 		}
 
@@ -1255,7 +1275,7 @@ HAL_StatusTypeDef USB_EP0_OutStart(USB_OTG_GlobalTypeDef *USBx, uint8_t dma, uin
 	USBx_OUTEP(0U)->DOEPTSIZ |= USB_OTG_DOEPTSIZ_STUPCNT;
 
 	if (dma == 1U) {
-		USBx_OUTEP(0U)->DOEPDMA = (uint32_t)psetup;
+		USBx_OUTEP(0U)->DOEPDMA = USB_DmaAddr((uint32_t)psetup);
 		/* EP enable */
 		USBx_OUTEP(0U)->DOEPCTL |= USB_OTG_DOEPCTL_EPENA | USB_OTG_DOEPCTL_USBAEP;
 	}
@@ -1355,7 +1375,12 @@ HAL_StatusTypeDef USB_HostInit(USB_OTG_GlobalTypeDef *USBx, USB_OTG_CfgTypeDef c
 		/* set Rx FIFO size */
 		USBx->GRXFSIZ = 0x200U;
 		USBx->DIEPTXF0_HNPTXFSIZ = (uint32_t)(((0x100U << 16) & USB_OTG_NPTXFD) | 0x200U);
-		USBx->HPTXFSIZ = (uint32_t)(((0xE0U << 16) & USB_OTG_HPTXFSIZ_PTXFD) | 0x300U);
+		// MetaModule: the MP15 core has 952 words of FIFO RAM (GHWCFG3.DFIFODEPTH = 0x3B8).
+		// In DMA mode, the words above that (GDFIFOCFG.EPINFOBASE = 0x3B8) hold the
+		// channels' DMA addresses, so the FIFOs must end at 0x3B8. The hftrx/H7 sizes
+		// (periodic TX 0xE0 deep) ended at 0x3E0, and periodic OUT data would have
+		// overwritten DMA addresses.
+		USBx->HPTXFSIZ = (uint32_t)(((0xB8U << 16) & USB_OTG_HPTXFSIZ_PTXFD) | 0x300U);
 	} else {
 		/* set Rx FIFO size */
 		USBx->GRXFSIZ = 0x80U;
@@ -1625,14 +1650,18 @@ HAL_StatusTypeDef USB_HC_StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_HCTypeDe
 	uint16_t num_packets;
 	uint16_t max_hc_pkt_count = 256U;
 
+	// MetaModule: in DMA mode the core retries a NAKed control or bulk packet by
+	// itself (issuing PING at high speed), at any device speed, so these interrupts
+	// are masked for every device, not only high-speed ones. Left unmasked, the
+	// HCD halts an OUT channel on NAK and the class resends the whole buffer, which
+	// repeats the packets already sent in a multi-packet transfer (Linux's dwc2
+	// driver doesn't enable NAK in buffer DMA mode either).
+	if ((dma == 1U) && ((hc->ep_type == EP_TYPE_CTRL) || (hc->ep_type == EP_TYPE_BULK))) {
+		USBx_HC((uint32_t)ch_num)->HCINTMSK &= ~(USB_OTG_HCINTMSK_NYET | USB_OTG_HCINTMSK_ACKM | USB_OTG_HCINTMSK_NAKM);
+	}
+
 	// Modification to H7 LL driver here:
 	if ((USB_Is_OTG_HS(USBx)) && (hc->speed == USBH_HS_SPEED)) {
-		/* in DMA mode host Core automatically issues ping  in case of NYET/NAK */
-		if ((dma == 1U) && ((hc->ep_type == EP_TYPE_CTRL) || (hc->ep_type == EP_TYPE_BULK))) {
-			USBx_HC((uint32_t)ch_num)->HCINTMSK &=
-				~(USB_OTG_HCINTMSK_NYET | USB_OTG_HCINTMSK_ACKM | USB_OTG_HCINTMSK_NAKM);
-		}
-
 		if ((dma == 0U) && (hc->do_ping == 1U)) {
 			(void)USB_DoPing(USBx, hc->ch_num);
 			return HAL_OK;
@@ -1668,7 +1697,7 @@ HAL_StatusTypeDef USB_HC_StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_HCTypeDe
 
 	if (dma != 0U) {
 		/* xfer_buff MUST be 32-bits aligned */
-		USBx_HC(ch_num)->HCDMA = (uint32_t)hc->xfer_buff;
+		USBx_HC(ch_num)->HCDMA = USB_DmaAddr((uint32_t)hc->xfer_buff);
 	}
 
 	is_oddframe = (((uint32_t)USBx_HOST->HFNUM & 0x01U) != 0U) ? 0U : 1U;
@@ -1739,6 +1768,33 @@ uint32_t USB_HC_ReadInterrupt(USB_OTG_GlobalTypeDef *USBx)
 	uint32_t USBx_BASE = (uint32_t)USBx;
 
 	return ((USBx_HOST->HAINT) & 0xFFFFU);
+}
+
+/**
+  * @brief  Activate a host channel
+  * @param  USBx  Selected device
+  * @param  ch_num  Host Channel number
+  *         This parameter can be a value from 1 to 15
+  * @param  ch_dir Host Channel direction
+  * @retval HAL state
+  */
+HAL_StatusTypeDef USB_HC_Activate(const USB_OTG_GlobalTypeDef *USBx, uint8_t ch_num, uint8_t ch_dir)
+{
+  UNUSED(ch_dir);
+
+  __IO uint32_t tmpreg;
+  uint32_t USBx_BASE = (uint32_t)USBx;
+
+  /* activate the channel */
+  tmpreg = USBx_HC(ch_num)->HCCHAR;
+
+  if ((tmpreg & USB_OTG_HCCHAR_CHDIS) == 0U)
+  {
+    tmpreg |= USB_OTG_HCCHAR_CHENA;
+    USBx_HC(ch_num)->HCCHAR = tmpreg;
+  }
+
+  return HAL_OK;
 }
 
 /**
