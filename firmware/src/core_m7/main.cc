@@ -138,6 +138,7 @@ int main() {
 		{
 			SharedI2CGuard i2c;
 			usb.process();
+			controls.update_jack_sense(usb.i2c());
 			auto ds_result = device_settings.process();
 			if (ds_result.has_mode_change)
 				usb.set_device_mode(ds_result.mode);

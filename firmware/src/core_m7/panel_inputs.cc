@@ -58,7 +58,27 @@ void PanelInputs::tick() {
 	gate_in_1.register_state(gate_1.read_raw());
 	gate_in_2.register_state(gate_2.read_raw());
 
+	update_headphone_amp();
+
 	expanders.tick();
+}
+
+// As MP2's PanelControls::update_headphone_amp()
+void PanelInputs::update_headphone_amp() {
+	if (++hp_sense_ctr < HpSenseTicks)
+		return;
+	hp_sense_ctr = 0;
+
+	hp_sense.register_state(hp_sense_pin.read_raw());
+
+	if (hp_sense.just_went_high()) {
+		hp_shutdown_pin.low();
+		headphones_plugged = true;
+	}
+	if (hp_sense.just_went_low()) {
+		hp_shutdown_pin.high();
+		headphones_plugged = false;
+	}
 }
 
 void PanelInputs::update_metaparams(MetaParams &metaparams) {
@@ -174,6 +194,11 @@ void PanelInputs::print_changes() {
 	if (int32_t pos = ctl_encoder_pos; pos != printed_ctl_encoder_pos) {
 		printf("CTLENC %+ld (%ld)\n", long(pos - printed_ctl_encoder_pos), long(pos));
 		printed_ctl_encoder_pos = pos;
+	}
+
+	if (bool hp = headphones_plugged; hp != printed_headphones_plugged) {
+		printf("Headphones %s: amp %s\n", hp ? "plugged in" : "unplugged", hp ? "on" : "off");
+		printed_headphones_plugged = hp;
 	}
 }
 

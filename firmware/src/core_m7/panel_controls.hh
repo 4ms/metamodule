@@ -1,7 +1,8 @@
 #pragma once
 #include "core_m4/midi_controls.hh"
-#include "panel_inputs.hh"
+#include "drivers/i2c.hh"
 #include "midi/midi_message.hh"
+#include "panel_inputs.hh"
 #include "param_block.hh"
 #include "usb/midi_host.hh"
 #include "usb/usb_connection.hh"
@@ -9,6 +10,7 @@
 #include "util/edge_detector.hh"
 #include "util/lockfree_fifo_spsc.hh"
 #include <atomic>
+#include <optional>
 #include <span>
 
 namespace MetaModule
@@ -17,8 +19,8 @@ namespace MetaModule
 // prox's version of MP2's PanelControls (core_m33/panel_controls.hh), which is MP1's Controls (core_m4/controls.hh):
 // writes the controls into the param blocks that the A53s' audio stream reads (and passes on to the GUI).
 //
-// So far: USB MIDI to and from the patch (MP1's Controls::parse_midi()), the USB connection status, and on p1 the
-// panel's encoders, buttons and gate ins (panel_inputs.hh). TODO: jack sense, the headphone amp, DIN MIDI, as MP2's.
+// So far: USB MIDI to and from the patch (MP1's Controls::parse_midi()), the USB connection status, jack sense, and the
+// panel's encoders, buttons, gate ins and headphone amp (panel_inputs.hh). TODO: DIN MIDI, as MP2's.
 //
 // When the A53s release a param block's semaphore (they're done with that block: the HSEM unlock interrupt), we fill
 // it. MP2 fills it a frame per audio frame, from an interrupt on the SAI's frame clock, so the controls are sampled
@@ -40,6 +42,11 @@ public:
 
 	// Main loop
 	void process();
+
+	// Main loop: reads the jack sense expander (U1212) on I2C4, every JackSensePollMs, as MP2's. The caller holds
+	// the bus (SharedI2CGuard: the A53s' codec and the FUSB302 are on it too). If the expander stops answering
+	// (fail-safe), all jacks are reported as patched.
+	void update_jack_sense(mdrivlib::I2CPeriph &i2c4);
 
 private:
 	template<size_t block_num>
@@ -63,6 +70,26 @@ private:
 	Midi::MessageParser midi_parser;
 	EdgeStateDetector midi_usb_connected_raw;
 	bool midi_usb_connected = false;
+
+	static constexpr uint32_t JackSensePollMs = 50;
+	uint32_t last_jack_sense_tm = 0;
+	std::optional<uint16_t> jack_sense_reading; // bit set = pin high
+	bool jack_sense_failed = false;
+	// Fail-safe: this many failed reads in a row, over at least this long
+	static constexpr uint32_t JackSenseFailSafeErrors = 8;
+	static constexpr uint32_t JackSenseFailSafeMs = 5000;
+	// And good reads in a row to leave it
+	static constexpr uint32_t JackSenseRecoverReads = 2;
+	uint32_t jack_sense_errors = 0;
+	uint32_t jack_sense_last_ok_tm = 0;
+	uint32_t jack_sense_good_reads = 0;
+	bool jack_sense_failsafe = false;
+	void publish_jack_sense();
+	static uint16_t patched_bits(uint16_t reading);
+	// Main loop -> update_metaparams(). As MetaParams::jack_senses: 1 = patched. The upper 16 bits (the audio
+	// expander's) are always 1.
+	std::atomic<uint32_t> jack_senses{0xFFFF'FFFF};
+	std::atomic<uint8_t> jack_sense_faults{0};
 
 	// For process(): reports the MIDI traffic on the console
 	std::atomic<uint32_t> midi_rx_count{0};

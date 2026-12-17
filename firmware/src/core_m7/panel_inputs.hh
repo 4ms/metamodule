@@ -18,6 +18,7 @@ namespace MetaModule
 // - the knob encoders and the buttons on the four control expanders (MP2's ExpanderControls, over the I2Cs'
 //   interrupt-driven transfers: each expander is read at 1kHz, as on MP2)
 // - the nav encoder and its button, Back, the control encoder and its button, the gate inputs (sampled directly)
+// - the headphone amp, as MP2's: on (HP_SHUTDOWN low) only while headphones are plugged in (HP_SENSE high, debounced)
 //
 // update_metaparams() passes them on as MP2 does: the nav encoder (MP1's rotary), Back (MP1's button 0), BUT1-8
 // (MP1's first Button Expander), and the knob encoders' clicks. It runs from the HSEM interrupt (PanelControls'
@@ -62,6 +63,10 @@ private:
 	// (The jacks drive them, with 100k pull-downs: no pull here)
 	mdrivlib::Pin gate_1{P1Pins::GateIn1, mdrivlib::PinMode::Input, mdrivlib::PinPull::None};
 	mdrivlib::Pin gate_2{P1Pins::GateIn2, mdrivlib::PinMode::Input, mdrivlib::PinPull::None};
+	// HP_SENSE: high = plugged in (it needs the pad's pull-up). HP_SHUTDOWN: low = amp on (high since boot:
+	// board_pads.hh. Making the pad an output keeps that level).
+	mdrivlib::Pin hp_sense_pin{P1Pins::HpSense, mdrivlib::PinMode::Input, mdrivlib::PinPull::Up};
+	mdrivlib::Pin hp_shutdown_pin{P1Pins::HpShutdown, mdrivlib::PinMode::Output};
 
 	// Buttons are active low. As MP2's (RotaryEnc<..., NavEncB, NavEncA>): B is the FSM's A, and vice versa.
 	mdrivlib::RotaryEncDetails::RotaryFSM<mdrivlib::RotaryFullStep> nav_rotary;
@@ -71,6 +76,14 @@ private:
 	Debouncer<> ctl_button;
 	Debouncer<> gate_in_1;
 	Debouncer<> gate_in_2;
+
+	// Sampled every HpSenseTicks (1ms, as MP2), so the debouncer needs ~12ms of no bouncing
+	static constexpr uint32_t HpSenseTicks = TickHz / 1000;
+	uint32_t hp_sense_ctr = 0;
+	Debouncer<> hp_sense;
+	volatile bool headphones_plugged = false;
+	bool printed_headphones_plugged = false;
+	void update_headphone_amp();
 	bool rotary_moved_while_pressed = false;
 	int32_t nav_motion = 0; // tick() -> update_metaparams()
 	volatile int32_t nav_encoder_pos = 0;
