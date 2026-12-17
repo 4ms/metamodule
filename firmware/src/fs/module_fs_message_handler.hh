@@ -89,7 +89,7 @@ struct ModuleFSMessageHandler {
 						msg.res = FR_TOO_MANY_OPEN_FILES;
 						msg.fil = IntercoreModuleFS::InvalidFsHandle;
 					}
-					pr_trace("M4: f_open(#%x, %.255s, %d) -> %d\n", msg.fil, msg.path.c_str(), msg.access_mode, msg.res);
+					pr_trace("M4: f_open(#%x, %.255s, %d) -> %d\n", msg.fil, msg.path.c_str(), msg.access_mode, int(msg.res));
 					return true;
 				},
 
@@ -98,7 +98,7 @@ struct ModuleFSMessageHandler {
 						msg.res = f_close(fil);
 						files.free(msg.fil);
 					}
-					pr_trace("M4: f_close(#%x) -> %d\n", msg.fil, msg.res);
+					pr_trace("M4: f_close(#%x) -> %d\n", msg.fil, int(msg.res));
 					return true;
 				},
 
@@ -112,7 +112,7 @@ struct ModuleFSMessageHandler {
 						}
 						msg.res = f_lseek(fil, pos);
 						msg.state = file_state(*fil);
-						pr_trace("M4: f_lseek(#%x, %llu) -> %d\n", msg.fil, pos, msg.res);
+						pr_trace("M4: f_lseek(#%x, %llu) -> %d\n", msg.fil, pos, int(msg.res));
 					}
 					return true;
 				},
@@ -128,7 +128,7 @@ struct ModuleFSMessageHandler {
 								 msg.buffer.data(),
 								 msg.buffer.size(),
 								 bytes_read,
-								 msg.res);
+								 int(msg.res));
 					}
 					return true;
 				},
@@ -148,7 +148,7 @@ struct ModuleFSMessageHandler {
 
 				[](IntercoreModuleFS::Stat &msg) {
 					msg.res = f_stat(msg.path, &msg.info);
-					pr_trace("M4: f_stat(%.255s, ->{sz=%llu}) -> %d\n", msg.path.c_str(), msg.info.fsize, msg.res);
+					pr_trace("M4: f_stat(%.255s, ->{sz=%llu}) -> %d\n", msg.path.c_str(), msg.info.fsize, int(msg.res));
 					return true;
 				},
 
@@ -168,7 +168,7 @@ struct ModuleFSMessageHandler {
 						msg.res = FR_TOO_MANY_OPEN_FILES;
 						msg.dir = IntercoreModuleFS::InvalidFsHandle;
 					}
-					pr_trace("M4: f_opendir(#%x, %.255s) -> %d\n", msg.dir, msg.path.c_str(), msg.res);
+					pr_trace("M4: f_opendir(#%x, %.255s) -> %d\n", msg.dir, msg.path.c_str(), int(msg.res));
 					return true;
 				},
 
@@ -177,14 +177,14 @@ struct ModuleFSMessageHandler {
 						msg.res = f_closedir(dir);
 						dirs.free(msg.dir);
 					}
-					pr_trace("M4: f_closedir(#%x) -> %d\n", msg.dir, msg.res);
+					pr_trace("M4: f_closedir(#%x) -> %d\n", msg.dir, int(msg.res));
 					return true;
 				},
 
 				[&](IntercoreModuleFS::ReadDir &msg) {
 					if (auto *dir = get_dir(msg)) {
 						msg.res = f_readdir(dir, &msg.info);
-						pr_trace("M4: f_readdir(#%x, ->{name=%.255s}) -> %d\n", msg.dir, msg.info.fname, msg.res);
+						pr_trace("M4: f_readdir(#%x, ->{name=%.255s}) -> %d\n", msg.dir, msg.info.fname, int(msg.res));
 					}
 					return true;
 				},
@@ -209,21 +209,21 @@ struct ModuleFSMessageHandler {
 							 msg.info.fname,
 							 msg.path.data(),
 							 msg.pattern.data(),
-							 msg.res);
+							 int(msg.res));
 					return true;
 				},
 
 				[&](IntercoreModuleFS::FindNext &msg) {
 					if (auto *dir = get_dir(msg)) {
 						msg.res = f_findnext(dir, &msg.info);
-						pr_trace("M4: f_findnext(#%x, ->{name=%.255s}) -> %d\n", msg.dir, msg.info.fname, msg.res);
+						pr_trace("M4: f_findnext(#%x, ->{name=%.255s}) -> %d\n", msg.dir, msg.info.fname, int(msg.res));
 					}
 					return true;
 				},
 
 				[](IntercoreModuleFS::MkDir &msg) {
 					msg.res = f_mkdir(msg.path);
-					pr_trace("M4: f_mkdir(%.255s) -> %d\n", msg.path.c_str(), msg.res);
+					pr_trace("M4: f_mkdir(%.255s) -> %d\n", msg.path.c_str(), int(msg.res));
 					return true;
 				},
 
@@ -238,7 +238,7 @@ struct ModuleFSMessageHandler {
 								 msg.buffer.data(),
 								 msg.buffer.size(),
 								 bytes_written,
-								 msg.res);
+								 int(msg.res));
 					}
 					return true;
 				},
@@ -247,7 +247,7 @@ struct ModuleFSMessageHandler {
 					if (auto *fil = get_file(msg)) {
 						msg.res = f_sync(fil);
 						msg.state = file_state(*fil);
-						pr_trace("M4: f_sync(#%x) -> %d\n", msg.fil, msg.res);
+						pr_trace("M4: f_sync(#%x) -> %d\n", msg.fil, int(msg.res));
 					}
 					return true;
 				},
@@ -256,7 +256,7 @@ struct ModuleFSMessageHandler {
 					if (auto *fil = get_file(msg)) {
 						msg.res = f_truncate(fil);
 						msg.state = file_state(*fil);
-						pr_trace("M4: f_truncate(#%x) -> %d\n", msg.fil, msg.res);
+						pr_trace("M4: f_truncate(#%x) -> %d\n", msg.fil, int(msg.res));
 					}
 					return true;
 				},
@@ -274,13 +274,13 @@ struct ModuleFSMessageHandler {
 
 				[](IntercoreModuleFS::Unlink &msg) {
 					msg.res = f_unlink(msg.path.data());
-					pr_trace("M4: f_unlink(%p) -> %d\n", msg.path.data(), msg.res);
+					pr_trace("M4: f_unlink(%p) -> %d\n", msg.path.data(), int(msg.res));
 					return true;
 				},
 
 				[](IntercoreModuleFS::Rename &msg) {
 					msg.res = f_rename(msg.old_path.data(), msg.new_path.data());
-					pr_trace("M4: f_rename(%s, %s) -> %d\n", msg.old_path.data(), msg.new_path.data(), msg.res);
+					pr_trace("M4: f_rename(%s, %s) -> %d\n", msg.old_path.data(), msg.new_path.data(), int(msg.res));
 					return true;
 				},
 
