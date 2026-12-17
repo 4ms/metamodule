@@ -4,6 +4,7 @@
 #include "console/console_buffer_reader.hh"
 #include "console/console_routing.hh"
 #include "drivers/hsem.hh"
+#include "drivers/system_reg.hh"
 #include <array>
 
 namespace MetaModule
@@ -39,10 +40,18 @@ public:
 				return;
 		}
 
-		// Cores still writing to the UART directly (early startup) hold this too
+		// Cores still writing to the UART directly (early startup) hold this too. And so does this core's own direct
+		// output: from an interrupt handler (e.g. a module's async task printing), which waits for the lock. So no
+		// interrupts while we hold it, or the handler would wait for us, and we for it. (We hold it only to top up
+		// the FIFO, without waiting.)
+		auto daif = mdrivlib::read_daif();
+		asm volatile("msr daifset, #3" ::: "memory");
+
 		using UartSem = mdrivlib::HWSemaphore<UartLock>;
-		if (UartSem::lock(UartLockM4Drain) != mdrivlib::HWSemaphoreFlag::LockedOk)
+		if (UartSem::lock(UartLockM4Drain) != mdrivlib::HWSemaphoreFlag::LockedOk) {
+			mdrivlib::write_daif(daif);
 			return;
+		}
 
 		while (pos < len && !A53Console::tx_full()) {
 			auto c = chunk[pos];
@@ -57,6 +66,7 @@ public:
 		}
 
 		UartSem::unlock(UartLockM4Drain);
+		mdrivlib::write_daif(daif);
 	}
 
 private:
