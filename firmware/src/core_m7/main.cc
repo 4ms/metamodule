@@ -106,8 +106,19 @@ int main() {
 	//
 	// USB
 	//
+#ifdef PROX_EVK
 	static UsbManager usb{console_buffer_ptrs, *SharedMemoryS::ptrs.dev_drive_msgs};
 	usb.start();
+#else
+	// The FUSB302 is on I2C4, which the A53s also use (codec): hold the bus whenever UsbManager may use it, as MP2's
+	// M33. (Constructing it initializes the I2C peripheral.)
+	auto &usb = [&]() -> UsbManager & {
+		SharedI2CGuard i2c;
+		static UsbManager usb{console_buffer_ptrs, *SharedMemoryS::ptrs.dev_drive_msgs};
+		usb.start();
+		return usb;
+	}();
+#endif
 
 	//
 	// Controls: so far, USB MIDI to and from the patch
@@ -167,12 +178,17 @@ int main() {
 		}
 #endif
 
-		usb.process();
-		auto ds_result = device_settings.process();
-		if (ds_result.has_mode_change)
-			usb.set_device_mode(ds_result.mode);
-		if (ds_result.has_role_change)
-			usb.set_role_mode(ds_result.role);
+		{
+#ifndef PROX_EVK
+			SharedI2CGuard i2c;
+#endif
+			usb.process();
+			auto ds_result = device_settings.process();
+			if (ds_result.has_mode_change)
+				usb.set_device_mode(ds_result.mode);
+			if (ds_result.has_role_change)
+				usb.set_role_mode(ds_result.role);
+		}
 
 		auto conn = usb.get_connection_status();
 		controls.set_usb_connection(conn);
