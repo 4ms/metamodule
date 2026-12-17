@@ -119,6 +119,10 @@ static void reset_class_arena();
 USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev) {
 	hpcd.Instance = USB_OTG1;
 	hpcd.Init.speed = PCD_SPEED_HIGH;
+	// The PCD only reports the speed when it changes from this (HAL_PCD_PortSpeedCallback), so the library must start
+	// from the same. (Its speed outlives a restart: left at full speed by the last connection, the classes would open
+	// their bulk endpoints for 64-byte packets on a high speed bus.)
+	USBD_LL_SetSpeed(pdev, USBD_SPEED_HIGH);
 	hpcd.Init.phy_itface = PCD_PHY_UTMI;
 	hpcd.Init.ep0_mps = USB_MAX_EP0_SIZE;
 	hpcd.Init.Sof_enable = false;
@@ -168,6 +172,12 @@ USBD_StatusTypeDef USBD_LL_CloseEP(USBD_HandleTypeDef *pdev, uint8_t ep_addr) {
 }
 
 USBD_StatusTypeDef USBD_LL_FlushEP(USBD_HandleTypeDef *pdev, uint8_t ep_addr) {
+	// On the STM32s' controllers, flushing an OUT endpoint only empties the shared RX FIFO: a receive the class has
+	// armed stays armed. Here a flush cancels the endpoint's queued transfer, so leave OUT endpoints be. (When the host
+	// clears the MSC class's halts, it flushes the OUT endpoint after it has armed it for the next command, which then
+	// never arrives.)
+	if (!(ep_addr & 0x80))
+		return USBD_OK;
 	HAL_PCD_EP_Flush((PCD_HandleTypeDef *)pdev->pData, ep_addr);
 	return USBD_OK;
 }
