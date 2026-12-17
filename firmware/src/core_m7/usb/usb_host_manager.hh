@@ -1,5 +1,6 @@
 #pragma once
 #include "drivers/interrupt.hh"
+#include "drivers/pin.hh"
 #include "drivers/usb_hcd.h"
 #include "hub_host.hh"
 #include "midi_host.hh"
@@ -16,8 +17,9 @@ void usbh_print_hc_stats();
 
 // prox's version of MP1's src/usb/usb_host_manager.hh (found first in the M7's include path), so MP1's MIDI and USB
 // drive class drivers run unchanged, on mdrivlib's EHCI driver (drivers/usb_hcd.h). The differences:
-// - No 5V enable pin: on the EVK, the USB-C controller (PTN5110) switches VBUS, and UsbManager tells it to
-//   (core_m7/usb/usb_manager.hh). So start() and vbus_off() don't touch VBUS.
+// - VBUS: on p1, a 5V enable pin (the TPS22919 load switch), as MP1's and MP2's: start() and vbus_off() switch it.
+//   On the EVK there's none: the USB-C controller (PTN5110) switches VBUS, and UsbManager tells it to
+//   (core_m7/usb/usb_manager.hh).
 // - init_hhcd(): the EHCI driver's settings.
 // - read_port_status(): EHCI's PORTSC1 (CCS, bit 0, is the connect status, as the DWC2's HPRT's PCSTS).
 // - Devices behind a hub (usb/hub_host.hh): one MIDI device and one USB drive at once, and a hub they can be behind,
@@ -49,10 +51,18 @@ private:
 	static inline std::array<bool, NumHandles> device_active{};
 	static inline std::array<MetaModule::UsbDeviceState, NumHandles> device_states{};
 
+	mdrivlib::Pin src_enable; // VBUS (none on the EVK)
+
 public:
 	static inline HCD_HandleTypeDef hhcd;
 
-	UsbHostManager() {
+	// enable_5v: VBUS's load switch, active high (p1). None ({}) on the EVK.
+	explicit UsbHostManager(mdrivlib::PinDef enable_5v = {}) {
+		if (enable_5v.is_gpio()) {
+			src_enable = mdrivlib::Pin{enable_5v, mdrivlib::PinMode::Input};
+			src_enable.low();
+			src_enable.init(mdrivlib::PinMode::Output);
+		}
 		usbhost.pActiveClass = nullptr;
 		for (auto &cls : usbhost.pClass) {
 			cls = nullptr;
@@ -99,7 +109,8 @@ public:
 		if (err != USBH_OK)
 			pr_err("Error starting host\n");
 
-		(void)source_vbus; // (VBUS is UsbManager's)
+		if (source_vbus && src_enable.def.is_gpio())
+			src_enable.high();
 	}
 
 	// True if the HCD has detected a device attached (D+ pull-up seen),
@@ -113,8 +124,11 @@ public:
 		return hhcd.Instance->PORTSC1;
 	}
 
-	// (VBUS is UsbManager's)
 	void vbus_off() {
+		if (src_enable.def.is_gpio()) {
+			src_enable.low();
+			HAL_Delay(250);
+		}
 	}
 
 	void stop() {
