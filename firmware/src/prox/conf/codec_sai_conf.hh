@@ -9,7 +9,7 @@ namespace MetaModule
 
 constexpr uint8_t CodecBusAddress = 0b00; // p1: ADR0 = ADR1 = GND -> 0x44. The codec driver tries the other three too.
 
-// p1 (through the SOM adapter, firmware/imx8mn-bringup/ref/imx8mn-adaptor): the jack board's PCM3168 on SAI3 (all
+// p1 (through the SOM adapter, firmware/imx8mn-adaptor): the jack board's PCM3168 on SAI3 (all
 // 3.3V pads): SAI_MCLK, SAI_SCLK, SAI_LRCLK, SAI_DAC, SAI_ADC on SAI3_MCLK, TXC, TXFS, TXD, RXD. The receiver is
 // synchronous to the transmitter, so SAI3_RXC and SAI3_RXFS are free (p1's gate inputs).
 inline void codec_sai_init_pins() {

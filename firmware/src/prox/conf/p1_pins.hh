@@ -2,7 +2,7 @@
 #include "drivers/pin.hh"
 #include "fsl_iomuxc.h"
 
-// p1's signals on the i.MX8MN's pads, through the SOM adapter (firmware/imx8mn-bringup/ref/imx8mn-adaptor: its
+// p1's signals on the i.MX8MN's pads, through the SOM adapter (firmware/imx8mn-adaptor: its
 // schematic's first page has this table, and its PCB matches it). The conf/ headers use these.
 //
 // All are 3.3V pads (SAI3 with the SPDIF pads, SAI5, ECSPI2, SD2, and ENET with NVCC_ENET = 3.3V from the adapter).

@@ -5,7 +5,7 @@
 namespace MetaModule
 {
 
-// p1, through the SOM adapter (firmware/imx8mn-bringup/ref/imx8mn-adaptor). As on the pro, but the i.MX8MN has four
+// p1, through the SOM adapter (firmware/imx8mn-adaptor). As on the pro, but the i.MX8MN has four
 // I2Cs to the pro's six.
 
 // I2C4, on the ECSPI2_MISO (SCL) and ECSPI2_SS0 (SDA) pads (3.3V, no level shifter): the jack board's codec (0x44)

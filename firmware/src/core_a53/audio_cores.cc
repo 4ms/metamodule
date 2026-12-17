@@ -1,6 +1,5 @@
 // The audio cores (see audio_cores.hh): MP1's AuxPlayer (core_a7/aux_core_player.hh) without the GUI part (that's
-// core 1's: gui_elements_reader.hh), for more than one aux core (as imx8mn-player/player.cc does), polling for
-// the commands instead of taking SGIs.
+// core 1's: gui_elements_reader.hh), for more than one aux core, polling for the commands instead of taking SGIs.
 #include "audio_cores.hh"
 #include "core_a7/smp_api.hh"
 #include "drivers/secondary_core_control.hh"

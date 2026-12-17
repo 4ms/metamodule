@@ -13,7 +13,7 @@ uint32_t SystemCoreClock = 1'200'000'000; // set by system_init()
 
 namespace
 {
-// The A53 clock: 1.5 GHz needs VDD_ARM at 1.0V (the PMIC's BUCK2, on I2C1). As imx8mn-player does.
+// The A53 clock: 1.5 GHz needs VDD_ARM at 1.0V (the PMIC's BUCK2, on I2C1).
 constexpr uint32_t CpuMHz = 1500;
 constexpr uint32_t VddArm_mV = 1000;
 
@@ -39,7 +39,7 @@ void set_cpu_clock() {
 }
 
 // DDR self-refresh: U-Boot/TF-A leave it on, entered after ~2.5us without DDR traffic. Real-time audio leaves the
-// DDR idle between blocks, and the exits add latency (up to 5 points of load: see imx8mn-player/README.md).
+// DDR idle between blocks, and the exits add latency (up to 5 points of load: see docs/firmware-prox.md).
 // DDRC PWRCTL bit 0 = selfref_en (a dynamic field: can be changed while the DDR is in use)
 void disable_ddr_self_refresh() {
 	auto pwrctl = reinterpret_cast<volatile uint32_t *>(0x3d400030);

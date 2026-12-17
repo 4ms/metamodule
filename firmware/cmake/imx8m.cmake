@@ -26,7 +26,7 @@ include(cmake/arch_imx8mna53.cmake)
 set_arch_flags()
 
 # prox runs on p1 (the pro's board), with the 8MNANOLPD4-EVK's compute SOM on an adapter in place of the mp257
-# brainboard (firmware/imx8mn-bringup/ref/imx8mn-adaptor; pins: src/prox/conf/p1_pins.hh).
+# brainboard (firmware/imx8mn-adaptor; pins: src/prox/conf/p1_pins.hh).
 
 # Console log level for pr_err(), pr_warn(), etc. (the A53s; the M7 has M7_LOG_LEVEL, below)
 set(LOG_LEVEL WARN CACHE STRING "Console log level")

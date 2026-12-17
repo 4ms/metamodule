@@ -1,5 +1,5 @@
 // The A53s' MMU (prox): identity map of the memory map in system/linker/memory_prox.ld.
-// From mdrivlib's target/imx8mn_ca53/templates/mmu_ca53.cc (as imx8mn-bringup/mmu.cc), with the regions shared with
+// From mdrivlib's target/imx8mn_ca53/templates/mmu_ca53.cc, with the regions shared with
 // the M7 and the DMA buffers non-cacheable.
 //
 // 32-bit VA = PA. TTBR0 points to a level-1 table of 1GB entries; the first three GB are split into 2MB blocks.

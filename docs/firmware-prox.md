@@ -64,9 +64,9 @@ UART (UART4) only has its startup line and fault reports.
   core 0's commands instead of taking SGIs (`MDRIVLIB_SMP_POLL`). The engine sees 3 cores; mdrivlib's
   `MDRIVLIB_SMP_AUX_CORES` (0b1100) maps its aux cores 1 and 2 to cores 2 and 3 (`cmake/imx8m.cmake`).
   The cores synchronize every sample, so the slowest sets the pace: a core taking interrupts (and running the GUI
-  in between) would slow them all. In imx8mn-player's measurements, 3 polling cores beat 4 with SGIs for most
-  patches. Sloth Drone plays at 19% load this way, 29% with MP2's layout (core 0, and core 1 by SGI with the GUI).
-  Later: switch to 4 cores (core 1 by SGI) when the load nears 100%, and try "static plus stealing" (a core that
+  in between) would slow them all. In the measurements (see Performance, below), 3 polling cores beat 4 with SGIs
+  for most patches. Sloth Drone plays at 19% load this way, 29% with MP2's layout (core 0, and core 1 by SGI with the
+  GUI). Later: switch to 4 cores (core 1 by SGI) when the load nears 100%, and try "static plus stealing" (a core that
   finishes early takes modules from another's list).
 - **Modules' async threads** (`src/core_a53/async_thread_control.cc`): as on MP1, a 2kHz timer interrupt runs
   them, here each core's own generic timer (the EL1 physical timer). Core 0 runs the tasks of modules that play on
@@ -130,6 +130,28 @@ Linux runs it), the GPU's MMU maps the DDR. Core 1 owns it.
   converting it to ARGB8888 (`gpu_flush.hh`). Measured on the EVK's HDMI monitor (scrolling the patch view): 0.73ms
   per refresh's flush, against 1.16ms on the CPU. The GUI isn't GPU-bound: interaction refreshes take about 2ms,
   page changes 12-17ms (rendering). On the p1, the rotated flush on the CPU costs only about 20% more per pixel.
+
+## Performance
+
+Measured on the EVK (the same SOM) before prox, with a bare-metal headless player (the simulator's patch player,
+since removed), 10s of audio at 48kHz, 32-frame blocks. Load is time / audio duration:
+
+| Patch | 1 core | 2 cores SGI | 3 cores SGI | 4 cores SGI | 2 cores poll | 3 cores poll | 4 cores poll |
+|---|---|---|---|---|---|---|---|
+| Djembe4verb (16 modules) | 17.7% | 14.3% | 12.5% | 12.9% | 10.4% | 9.5% | 9.7% |
+| Braids-Quad (5) | 8.0% | 8.7% | 9.4% | 8.8% | 4.9% | 5.8% | 6.4% |
+| EnOscPoly4 (10) | 52.3% | 30.6% | 30.0% | 20.6% | 26.7% | 26.8% | 17.3% |
+| Befaco4msPlayground (12) | 29.8% | 18.8% | 14.9% | 15.6% | 14.4% | 13.0% | 14.1% |
+
+- Every sample, core 0 signals the other cores twice and waits for them. With SGIs (as on MP1 and MP2) that costs
+  about 1us per sample with 2 cores and 1.5us with 4: 5-7% of the 20.8us a sample has. Polling cuts it to about
+  0.2-0.5us. So prox's audio cores poll (`MDRIVLIB_SMP_POLL`).
+- A patch can't be split finer than its modules: EnOscPoly4 has four heavy modules, so 3 cores are no better than 2.
+- DDR self-refresh: U-Boot and TF-A leave it on (entered after ~2.5us without traffic). In real time the DDR is idle
+  for most of each block, and the exits cost up to 5 points of load (MorphingDrone on 4 polling cores: 19.0% with it
+  on, 14.1% off). prox turns it off at boot (`src/core_a53/system_init.cc`).
+- Against Linux (the headless simulator on the EVK, 1.5GHz, pinned with `taskset`), bare-metal was 8-24% faster, though
+  the compilers and flags differed.
 
 ## Inter-core
 

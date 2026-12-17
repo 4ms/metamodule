@@ -2,8 +2,8 @@
 
 prox is MetaModule Pro's firmware for the NXP i.MX8M Nano (4x Cortex-A53 + Cortex-M7), on the pro p1 hardware
 (the same panel, jack board, controls and screen as MP2's `src/pro/conf`). The i.MX8MN is on the 8MNANOLPD4-EVK's
-compute SOM, which an adapter board puts in place of the mp257 brainboard (`firmware/imx8mn-bringup/ref/imx8mn-adaptor`,
-not in the repo).
+compute SOM, which an adapter board puts in place of the mp257 brainboard (its KiCad project:
+`firmware/imx8mn-adaptor`).
 
 p1's signals on the i.MX8MN's pads are in `p1_pins.hh` (from the adapter schematic's pin table); the other headers
 here use them.
