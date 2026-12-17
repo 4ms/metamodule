@@ -337,25 +337,29 @@ void PanelControls::update_jack_sense(mdrivlib::I2CPeriph &i2c4) {
 	}
 	publish_jack_sense();
 
-	if (!prev) {
-		printf("Jack sense: 0x%04x\n", reading);
-		return;
-	}
-
 	// jacksense_pin_order: panel jacks (ins, then outs) -> bits
+	auto patched = patched_bits(reading);
 	for (unsigned jack = 0; jack < std::size(jacksense_pin_order); jack++) {
 		auto bit = jacksense_pin_order[jack];
-		if (((reading ^ *prev) >> bit) & 1) {
+		if (!prev || (((reading ^ *prev) >> bit) & 1)) {
 			auto name = jack < PanelDef::NumUserFacingInJacks ? PanelDef::InJackNames[jack] :
 																PanelDef::OutJackNames[jack - PanelDef::NumUserFacingInJacks];
-			printf("Jack sense: %.*s = %u\n", int(name.size()), name.data(), (reading >> bit) & 1);
+			bool is_patched = (patched >> bit) & 1;
+			// (At startup, only the patched ones)
+			if (prev || is_patched)
+				printf("Jack sense: %.*s %s\n", int(name.size()), name.data(), is_patched ? "patched" : "unpatched");
 		}
 	}
 }
 
-// Same as MP1's SensePinReader::publish(): the pins are low when patched
+// The expander's reading -> 1 = patched (jack_sense_conf.hh)
+uint16_t PanelControls::patched_bits(uint16_t reading) {
+	return jack_sense_pin_high_when_patched ? reading : uint16_t(~reading);
+}
+
+// As MP1's SensePinReader::publish()
 void PanelControls::publish_jack_sense() {
-	uint16_t main_jacksense = (jack_sense_failsafe || !jack_sense_reading) ? 0xFFFF : uint16_t(~*jack_sense_reading);
+	uint16_t main_jacksense = (jack_sense_failsafe || !jack_sense_reading) ? 0xFFFF : patched_bits(*jack_sense_reading);
 	uint16_t ext_jacksense = 0xFFFF;
 	jack_senses.store(main_jacksense | (uint32_t(ext_jacksense) << 16), std::memory_order_relaxed);
 	jack_sense_faults.store(jack_sense_failsafe ? JackSenseFault::MainFailed : 0, std::memory_order_relaxed);

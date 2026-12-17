@@ -130,6 +130,7 @@ private:
 	uint32_t jack_sense_good_reads = 0;
 	bool jack_sense_failsafe = false;
 	void publish_jack_sense();
+	static uint16_t patched_bits(uint16_t reading);
 	// Main loop -> update_metaparams(). As MetaParams::jack_senses: 1 = patched. The upper 16 bits
 	// are MP1's Audio Expander, which the pro doesn't have: reported as patched, as MP1 does.
 	std::atomic<uint32_t> jack_senses{0xFFFF'FFFF};

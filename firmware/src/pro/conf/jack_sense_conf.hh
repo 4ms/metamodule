@@ -8,8 +8,11 @@
 //
 // The pro p1 jack layout matches the medium panel: 6 audio ins, 2 gate ins, 8 outs.
 //
-// Polarity, verified on p1: a pin reads 0 when its jack is patched, 1 when it's not. Same as MP1, so
-// as there, the reading is inverted before jack_is_patched() (1 = patched) sees it.
+// Polarity: a populated jack's pin reads 1 when it's patched, 0 when it's not, the opposite of MP1 (verified on p1
+// with the i.MX8MN SOM adapter, 2026-12-17: the same jack board). An unpopulated jack's pin reads 1 (the expander's
+// pull-up). The M33 publishes 1 = patched either way, which is what jack_is_patched() expects
+// (core_m33/panel_controls.cc).
+constexpr bool jack_sense_pin_high_when_patched = true;
 
 // Bit in the 16-bit expander reading (port 0 = bits 0-7, port 1 = bits 8-15) for each panel jack
 // U1212: P00 GATEIN1, P01 GATEIN2, P02 In5, P03 In6, P04 In3, P05 In4, P06 In1, P07 In2,
