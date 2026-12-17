@@ -179,9 +179,13 @@ public:
 #else
 		data->enc_diff = m->rotary.use_motion();
 
+		// Always use up the release event: otherwise a click from before the screensaver
+		// started would wake it as soon as it appears
+		bool button_released = m->rotary_button.is_just_released();
+
 		// Wake screensaver on any motion, clearing events from the GUI
 		if (_screensaver->is_active()) {
-			if (m->rotary_button.is_just_released() || data->enc_diff || m->meta_buttons[0].is_just_released()) {
+			if (button_released || data->enc_diff || m->meta_buttons[0].is_just_released()) {
 				_screensaver->wake();
 			}
 			m->meta_buttons[0].clear_events();
