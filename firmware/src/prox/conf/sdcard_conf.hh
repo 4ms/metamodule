@@ -41,13 +41,14 @@ struct SDCardConf : mdrivlib::DefaultSDCardConf {
 };
 
 #else
-// p1's microSD slot (CON1201), on uSDHC2 through the SOM adapter. The traces are long (SOM, adapter, p1), so 1-bit
-// and slow to start with. No card detect: p1 has none (and its DAT3 pull-up rules out DAT3 detect), so a card is
-// present if it answers. Its power is always on (p1's 3.3V).
+// p1's microSD slot (CON1201), on uSDHC2 through the SOM adapter. The traces are long (SOM, adapter, p1): 4-bit at
+// 25 MHz passes the Write Stress Test's read-back checks, 50 MHz (high speed) gave short reads. No card detect: p1 has
+// none (and its DAT3 pull-up rules out DAT3 detect), so a card is present if it answers. Its power is always on (p1's
+// 3.3V).
 struct SDCardConf : mdrivlib::DefaultSDCardConf {
 	static constexpr uint32_t SDPeriphNum = 2;
-	static constexpr Width width = Single;
-	static constexpr uint32_t speed_hz = 10'000'000;
+	static constexpr Width width = Wide4;
+	static constexpr uint32_t speed_hz = 25'000'000;
 
 	static constexpr CardDetect card_detect = CardDetect::None;
 
