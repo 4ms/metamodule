@@ -36,7 +36,7 @@ anything failed.
 2. For `--midi`, build the echo plugin (needs the ARM toolchain the SDK asks for):
 
    ```
-   cd metamodule-plugin-sdk/tests/midi-echo-test
+   cd firmware/metamodule-plugin-sdk/tests/midi-echo-test
    cmake -B build -G Ninja
    cmake --build build
    ```
@@ -76,3 +76,51 @@ so it came from the computer's cache, not the module.
   the A7 -> the echo module -> one message per audio frame back to the M4 ->
   M4 TX FIFO -> USB IN. The latency includes the audio block, so it is a few
   ms; what matters is that nothing is lost.
+
+## Testing the USB host: two MetaModules
+
+`usb_device_stress.py` tests the module as a USB device. To test a module's
+USB host with a high-speed USB MIDI device, you can use a Linux SoM or computer
+with one of its USB ports configured as a USB device (e.g. a Raspberry Pi or
+similar). (TODO: steps for setting that up on common devices).
+
+Or if you have a second MetaModule, you can use that as the device since 
+its device side is high-speed USB MIDI. Module B sends numbered CCs to module
+A, which plays USB MIDI Echo and sends them back. B checks that each one comes
+back, in order, and how late, as `usb_device_stress.py --midi` does on a
+computer. This is how the host DMA stall (PR #669) was reproduced: main
+stalled within 40 s at 3000 messages/s.
+
+1. Build `UsbStress.mmplugin` (above) and the loop test plugin:
+
+   ```
+   cd firmware/metamodule-plugin-sdk/tests/midi-loop-test
+   cmake -B build -G Ninja
+   cmake --build build
+   ```
+
+   This makes `build/plugin/UsbMidiLoop.mmplugin`.
+2. Module A, the one under test: Prefs > USB role: Host. Install
+   `UsbStress.mmplugin` and play `usb-midi-echo.yml`.
+3. Module B: Prefs > USB role: Device, Developer Mode off (so A finds a MIDI
+   device, not a drive). Install `UsbMidiLoop.mmplugin` and play
+   `usb-midi-loop.yml`. Open the module to see its counters.
+4. Connect A to B with a USB-C cable. On A, USB MIDI Echo's LED blinks. On B,
+   the status changes from WAITING to OK.
+
+Rate (250 to 3000 messages/s, default 1000) and Reset start the count over.
+Counting starts at the first echo, so it's fine to plug in after the patch is
+playing. What B shows:
+
+- `OK`: everything sent has come back (except the last 2 s, still in flight).
+- `STALLED Ns (at T s)`: nothing has come back for more than 1 s while sending.
+  T is when it stopped, counted from the start of the run.
+- `RECOVERED from N stalls`: it stalled and then came back.
+- `ERRORS`: lost (no echo within 2 s), duplicate, unknown or reordered
+  messages. A message that comes back after 2 s counts as late, not lost.
+- `TX queue full`: B couldn't send at the rate set. Messages it didn't send
+  aren't counted.
+- Echo LED: echoes arriving. Stall LED: stalled.
+
+If it stalls, look at A's Echo LED. Dark: A stopped receiving from B. Still
+blinking: A's echoes aren't reaching B.
