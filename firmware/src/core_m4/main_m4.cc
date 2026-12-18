@@ -48,7 +48,8 @@ int main() {
 	// Sends all cores' printf() output to the UART (in the loops below)
 	UartConsoleDrain console_drain{{SharedMemoryS::ptrs.console_a7_0_buff,
 									SharedMemoryS::ptrs.console_a7_1_buff,
-									SharedMemoryS::ptrs.console_m4_buff}};
+									SharedMemoryS::ptrs.console_m4_buff},
+								   *SharedMemoryS::ptrs.dev_drive_msgs};
 
 	// USB
 	UsbManager usb{{SharedMemoryS::ptrs.console_a7_0_buff,
@@ -70,7 +71,8 @@ int main() {
 	ModuleFSMessageHandler module_fs_messages{
 		SharedMemoryS::ptrs.icc_modulefs_message_core0, SharedMemoryS::ptrs.icc_modulefs_message_core1, sd.get_ops()};
 
-	WifiInterface::init(&fs_messages.get_patch_storage());
+	WifiInterface::init(
+		&fs_messages.get_patch_storage(), SharedMemoryS::ptrs.param_block, SharedMemoryS::ptrs.wifi_live);
 	WifiInterface::start();
 
 	// From here on, this core's printf() is buffered and drained asynchronously

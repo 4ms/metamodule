@@ -12,14 +12,14 @@
 namespace MetaModule
 {
 
-// Line-based commands typed (or scripted) into the USB console.
+// Line-based commands typed (or scripted) into the USB or UART console.
 //
 // The console output from each core goes through a separate buffer, and the
 // buffers are interleaved in no particular order. Keystrokes are echoed and the
 // prompt is printed by the M4, but some commands are carried out (and their
 // output printed) by the A7. To keep the output in order, a command runs in
 // these steps:
-//   put() (USB ISR): echo chars and keep track of the command
+//   put() (USB ISR, or main loop for the UART): echo chars and keep track of the command
 //   process() (main loop):
 //     - run the command, or send it to the A7 and wait for it to finish
 //     - print the prompt
@@ -31,7 +31,7 @@ public:
 	}
 
 	// Feed received console bytes, echoing them back. Queues a command if found.
-	// Called from the USB ISR.
+	// Called from the USB ISR, or from the main loop for the UART.
 	void put(uint8_t c) {
 		// Swallow the LF of a CRLF, so it doesn't count as a second (empty) line
 		const bool after_cr = last_was_cr_;
@@ -101,11 +101,20 @@ public:
 
 			case State::WaitCommandComplete: {
 				if (message_block.is_command_done(sent_count_)) {
-					finish();
+					// The command's output from the A7 may still be waiting in its
+					// console buffer: send it before the prompt
+					output_pos_ = reader_.write_positions();
+					sent_time_ = now_ms;
+					state_ = State::WaitOutput;
 				} else if (now_ms - sent_time_ > CommandTimeout) {
 					echo("Command Timed out\n");
 					finish();
 				}
+			} break;
+
+			case State::WaitOutput: {
+				if (reader_.has_sent(output_pos_) || now_ms - sent_time_ > OutputTimeout)
+					finish();
 			} break;
 		}
 	}
@@ -147,6 +156,15 @@ private:
 
 	// Runs the command. If it was sent to the A7, returns the count to wait for.
 	std::optional<uint32_t> dispatch(std::string_view cmd) {
+		// The first word is the command, the rest is its argument
+		std::string_view arg;
+		if (auto space = cmd.find(' '); space != std::string_view::npos) {
+			arg = cmd.substr(space + 1);
+			cmd = cmd.substr(0, space);
+			while (arg.starts_with(' '))
+				arg.remove_prefix(1);
+		}
+
 		// Case-insensitive compare against a literal
 		auto is = [cmd](std::string_view name) {
 			if (cmd.size() != name.size())
@@ -171,6 +189,12 @@ private:
 		else if (is("STATUS"))
 			return send(DevDriveCommand::Status);
 
+		else if (is("LOAD")) {
+			if (arg.size())
+				return message_block.send_command(DevDriveCommand::LoadPatch, arg);
+			printf("Usage: load <volume:/path>, e.g. load sdc:/MyPatch.yml\n");
+		}
+
 		else if (is("COL"))
 			reader_.set_color(true);
 
@@ -192,6 +216,8 @@ private:
 
 	static void print_help() {
 		printf("Commands:\n"
+			   "  load     open a patch file and play it,\n"
+			   "           e.g. load sdc:/MyPatch.yml\n"
 			   "  install  install any .mmplugin files on the developer drive,\n"
 			   "           play a .yml patch file if there is one, then give\n"
 			   "           the drive back to the host computer\n"
@@ -210,16 +236,19 @@ private:
 	}
 
 	ConsoleBufferReader &reader_;
-	StaticString<31> line_{};
+	StaticString<127> line_{};
 	bool last_was_cr_ = false;
 
-	enum class State { Idle, IssuingCommand, WaitCommandComplete };
+	enum class State { Idle, IssuingCommand, WaitCommandComplete, WaitOutput };
 	std::atomic<State> state_ = State::Idle;
-	StaticString<31> cmd_{};
+	StaticString<127> cmd_{};
 
 	uint32_t sent_count_{};
 	uint32_t sent_time_{};
 	static constexpr uint32_t CommandTimeout = 10000;
+
+	ConsoleBufferReader::Positions output_pos_{};
+	static constexpr uint32_t OutputTimeout = 500;
 
 	DevDriveBlock &message_block;
 
