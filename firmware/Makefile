@@ -22,6 +22,9 @@ IMX_PRESET ?= prox
 jflash-imx:
 	cmake --build --preset ${IMX_PRESET} -- jflash-imx
 
+imx:
+	cmake --build --preset ${IMX_PRESET}
+
 # Forward any other arguments
 %:
 	cmake --build --preset ${PRESET} -- $(MAKECMDGOALS)
