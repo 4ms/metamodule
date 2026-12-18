@@ -33,6 +33,7 @@ struct Settings {
 	std::string start_page = "";	// page to jump to on startup, e.g. "jackmap"
 	std::string screenshot_path = ""; // if set, capture to this BMP path then exit
 	unsigned screenshot_frames = 120; // UI update cycles to run before capturing
+	bool screenshot_audio = false;	  // run audio in screenshot mode, so the patch plays
 	std::string input_sequence = ""; // ordered encoder actions to simulate, e.g. "cw cw click"
 	std::optional<unsigned> start_module{}; // module index to open when jumping to moduleview
 
@@ -98,6 +99,10 @@ struct Settings {
 								  "UI update cycles to run before capturing a screenshot",
 								  cxxopts::value<unsigned>()->default_value("120"));
 
+			options.add_options()("screenshot-audio",
+								  "Run audio in screenshot mode, so the patch plays (pick a silent device with -a)",
+								  cxxopts::value<bool>()->default_value("false"));
+
 			options.add_options()("input",
 								  "Ordered encoder actions to simulate on startup, e.g. \"cw cw click\" "
 								  "(tokens: cw, ccw, click, back, pcw, pccw (push+turn); repeat with cw:3)",
@@ -125,6 +130,9 @@ struct Settings {
 
 			if (args.count("screenshot-frames") > 0)
 				screenshot_frames = args["screenshot-frames"].as<unsigned>();
+
+			if (args.count("screenshot-audio") > 0)
+				screenshot_audio = args["screenshot-audio"].as<bool>();
 
 			if (args.count("input") > 0)
 				input_sequence = args["input"].as<std::string>();

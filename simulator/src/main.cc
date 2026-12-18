@@ -22,13 +22,25 @@ static void run_cycles(MetaModule::Ui &ui, unsigned n) {
 	}
 }
 
-static void push_key(SDL_Keycode keycode, bool down) {
+static void push_key(SDL_Keycode keycode, bool down, uint16_t mod = KMOD_NONE) {
 	SDL_Event e{};
 	e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
 	e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
 	e.key.repeat = 0;
 	e.key.keysym.sym = keycode;
+	e.key.keysym.mod = mod;
 	SDL_PushEvent(&e);
+}
+
+// --input token for a function button (nav1..nav6, play, knobset): its index in RotaryEncoderKeys::function_buttons
+static unsigned function_button_token(std::string_view name) {
+	if (name.size() == 4 && name.starts_with("nav") && name[3] >= '1' && name[3] <= '6')
+		return name[3] - '1';
+	if (name == "play")
+		return 6;
+	if (name == "knobset")
+		return 7;
+	return ~0u;
 }
 
 // Simulate a sequence of encoder actions (e.g. "cw cw click") by synthesizing
@@ -80,6 +92,32 @@ static void simulate_input(MetaModule::Ui &ui, const std::string &seq) {
 				push_key(keys.aux_button.front(), true);
 				run_cycles(ui, 4);
 				push_key(keys.aux_button.front(), false);
+				run_cycles(ui, 4);
+			} else if (name == "wait") {
+				run_cycles(ui, 10);
+			} else if (auto fb = function_button_token(name); fb < keys.function_buttons.size()) {
+				push_key(keys.function_buttons[fb], true);
+				run_cycles(ui, 4);
+				push_key(keys.function_buttons[fb], false);
+				run_cycles(ui, 6);
+			} else if (name.size() == 3 && name.starts_with("ks") && name[2] >= '1' && name[2] <= '8') {
+				// Hold KNOBSET, press and release Button Expander button n, release KNOBSET
+				auto knobset_key = keys.function_buttons.back();
+				push_key(knobset_key, true);
+				run_cycles(ui, 4);
+				push_key(name[2], true, KMOD_SHIFT);
+				run_cycles(ui, 4);
+				push_key(name[2], false, KMOD_SHIFT);
+				run_cycles(ui, 4);
+				push_key(knobset_key, false);
+				run_cycles(ui, 6);
+			} else if (name == "ctlcw" || name == "ctlccw" || name == "ctlclick") {
+				auto key = name == "ctlcw"	? keys.ctl_cw.front() :
+						   name == "ctlccw" ? keys.ctl_ccw.front() :
+											  keys.ctl_click.front();
+				push_key(key, true);
+				run_cycles(ui, 4);
+				push_key(key, false);
 				run_cycles(ui, 4);
 			} else {
 				std::cout << "Unknown --input token '" << name << "'\n";
@@ -194,6 +232,12 @@ int main(int argc, char *argv[]) {
 
 	ui.set_audio_fullscale(settings.fullscale_volts);
 
+	// Screenshot mode normally skips audio. With it, the patch loads and plays (e.g. to test knob sets, or Play)
+	if (!settings.screenshot_path.empty() && settings.screenshot_audio) {
+		audio_out.set_callback([&ui](auto playback_buffer) { ui.play_patch(playback_buffer); });
+		audio_out.unpause();
+	}
+
 	// Optional headless startup state for screenshots/testing
 	if (!settings.startup_patch.empty())
 		ui.load_patch(settings.startup_patch, MetaModule::Volume::SDCard);
@@ -219,6 +263,7 @@ int main(int argc, char *argv[]) {
 		else
 			std::cout << "Screenshot capture failed (rc=" << rc << ")\n";
 
+		audio_out.pause();
 		MetaModule::kill_module_threads();
 		lv_port_disp_deinit();
 		lv_deinit();

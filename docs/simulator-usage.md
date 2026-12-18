@@ -37,6 +37,15 @@ TODO: make `{` and `}` inc/dec by small amounts
 
 The console will report the knob that was turned and its present value.
 
+### Function Buttons and Control Encoder
+These are the pro's panel buttons that have a fixed job in the GUI. The medium doesn't have them.
+
+- `F1` ... `F6`: NAV1 ... NAV6
+- `F7`: PLAY
+- `F8`: KNOBSET (hold it and press `Shift` + `1`-`8` to choose a Knob Set)
+- `-` / `=`: turn the Control encoder down / up
+- `0`: press the Control encoder
+
 ### Audio Routing
 By default, Audio Out 1 and Audio Out 2 are patched to the soundcard's left and right outputs, respectively.
 Pressing a number button will change the routing:

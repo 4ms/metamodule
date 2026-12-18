@@ -26,6 +26,11 @@ struct RotaryEncoderKeys {
 	std::vector<SDL_Keycode> param_fine_toggle;
 	std::vector<SDL_Keycode> prev_knobset;
 	std::vector<SDL_Keycode> next_knobset;
+	// One key per function button, in FunctionButton order (NAV1-6, PLAY, KNOBSET)
+	std::vector<SDL_Keycode> function_buttons;
+	std::vector<SDL_Keycode> ctl_cw;
+	std::vector<SDL_Keycode> ctl_ccw;
+	std::vector<SDL_Keycode> ctl_click;
 };
 
 enum class ButtonEvent { None, Pressed, Released };
@@ -43,6 +48,11 @@ struct LvglEncoderSimulatorDriver {
 	bool rotary_is_pressed();
 	uint32_t ext_buttons_just_pressed();
 	uint32_t ext_buttons_just_released();
+	// Function buttons and the Control encoder (bit n: the nth key in RotaryEncoderKeys::function_buttons)
+	uint32_t function_buttons_just_pressed();
+	uint32_t function_buttons_just_released();
+	int ctl_turn_motion();
+	ButtonEvent ctl_button_event();
 
 	bool param_inc();
 	bool param_dec();
@@ -71,6 +81,13 @@ private:
 	uint32_t ext_buttons_held = 0;
 	uint32_t ext_buttons_pressed = 0;
 	uint32_t ext_buttons_released = 0;
+
+	uint32_t function_buttons_held = 0;
+	uint32_t function_buttons_pressed = 0;
+	uint32_t function_buttons_released = 0;
+
+	int ctl_turn = 0;
+	ButtonEvent ctl_pressed = ButtonEvent::None;
 
 	int rotary_push_turn = 0;
 	int rotary_turn = 0;

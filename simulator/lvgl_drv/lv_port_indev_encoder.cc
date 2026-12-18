@@ -121,6 +121,24 @@ void LvglEncoderSimulatorDriver::keyboard_rotary_read_cb(lv_indev_drv_t *, lv_in
 				}
 			}
 
+			if (e.key.repeat == 0) {
+				if (auto it = std::ranges::find(keys.function_buttons, e.key.keysym.sym);
+					it != keys.function_buttons.end())
+				{
+					auto bit = 1u << (it - keys.function_buttons.begin());
+					_instance->function_buttons_held |= bit;
+					_instance->function_buttons_pressed |= bit;
+				}
+
+				if (matches(keys.ctl_click, e.key.keysym.sym))
+					_instance->ctl_pressed = ButtonEvent::Pressed;
+			}
+
+			if (matches(keys.ctl_cw, e.key.keysym.sym))
+				_instance->ctl_turn++;
+			if (matches(keys.ctl_ccw, e.key.keysym.sym))
+				_instance->ctl_turn--;
+
 			if (matches(keys.turn_cw, e.key.keysym.sym)) {
 				if (rotary_pressed == ButtonEvent::Pressed)
 					rotary_push_turn++;
@@ -168,6 +186,17 @@ void LvglEncoderSimulatorDriver::handle_key_up(SDL_Keycode key, lv_indev_data_t 
 	if (matches(keys.click, key)) {
 		rotary_pressed = ButtonEvent::Released;
 	}
+
+	if (auto it = std::ranges::find(keys.function_buttons, key); it != keys.function_buttons.end()) {
+		auto bit = 1u << (it - keys.function_buttons.begin());
+		if (function_buttons_held & bit) {
+			function_buttons_held &= ~bit;
+			function_buttons_released |= bit;
+		}
+	}
+
+	if (matches(keys.ctl_click, key))
+		ctl_pressed = ButtonEvent::Released;
 
 	if (matches(keys.param_inc, key)) {
 		_instance->param_inc_pressed = true;
@@ -246,6 +275,22 @@ uint32_t LvglEncoderSimulatorDriver::ext_buttons_just_pressed() {
 
 uint32_t LvglEncoderSimulatorDriver::ext_buttons_just_released() {
 	return std::exchange(ext_buttons_released, 0);
+}
+
+uint32_t LvglEncoderSimulatorDriver::function_buttons_just_pressed() {
+	return std::exchange(function_buttons_pressed, 0);
+}
+
+uint32_t LvglEncoderSimulatorDriver::function_buttons_just_released() {
+	return std::exchange(function_buttons_released, 0);
+}
+
+int LvglEncoderSimulatorDriver::ctl_turn_motion() {
+	return std::exchange(ctl_turn, 0);
+}
+
+ButtonEvent LvglEncoderSimulatorDriver::ctl_button_event() {
+	return std::exchange(ctl_pressed, ButtonEvent::None);
 }
 
 int LvglEncoderSimulatorDriver::rotary_push_turn_motion() {

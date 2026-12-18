@@ -28,6 +28,10 @@ class Ui {
 		.param_fine_toggle = {'\\'},
 		.prev_knobset = {','},
 		.next_knobset = {'.'},
+		.function_buttons = {SDLK_F1, SDLK_F2, SDLK_F3, SDLK_F4, SDLK_F5, SDLK_F6, SDLK_F7, SDLK_F8},
+		.ctl_cw = {'='},
+		.ctl_ccw = {'-'},
+		.ctl_click = {'0'},
 	};
 
 public:
@@ -113,6 +117,7 @@ private:
 	void page_update_task();
 	void transfer_aux_button_events();
 	void transfer_ext_button_events();
+	void transfer_function_button_events();
 	void transfer_params();
 	void change_knobset();
 	void update_channel_selections();

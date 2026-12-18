@@ -1,17 +1,17 @@
 #pragma once
-#include "util/rgbled.hh"
+#include "util/colors.hh"
 
 namespace MetaModule
 {
 
-struct NoPin {
-	void set(bool) const {
+// The panel's RGB button LEDs that the GUI lights (gui/knobset_button.hh): the simulator has none
+struct PanelLEDs {
+	void set_knobset(Color) {
+	}
+	void set_play(Color) {
+	}
+	void set_button(unsigned, Color) {
 	}
 };
-using green_LED = NoPin;
-using blue_LED = NoPin;
-using red_LED = NoPin;
-
-using ButtonLED = MixedRgbLed<red_LED, green_LED, blue_LED>;
 
 } // namespace MetaModule

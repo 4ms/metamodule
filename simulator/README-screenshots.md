@@ -46,6 +46,7 @@ These options are added on top of the simulator's normal options
 | `--screenshot <file>` | Capture the screen to this **BMP** file after rendering, then exit. If omitted, the simulator runs normally. | (none) |
 | `--screenshot-frames <N>` | Number of UI update cycles (~`N`×10 ms) to run before capturing. | `120` |
 | `--input "<seq>"` | Ordered encoder actions to simulate on startup before capture (see below). | (none) |
+| `--screenshot-audio` | Run audio in screenshot mode, so the patch loads and plays (e.g. to test knob set changes or Play). Pick a silent output with `-a`, e.g. a virtual device. | off |
 | `--module <N>` | Module index in the loaded patch to open when `--page moduleview` is used. | (none) |
 
 `--patch` and `--page` also work without `--screenshot`: the simulator will load
@@ -83,6 +84,10 @@ sequence of tokens (one string, so order is preserved):
 | `click` | Rotary press+release (activate the focused item) |
 | `back` | Back/aux button press+release |
 | `pcw` / `pccw` | Push+turn: hold the rotary button while turning clockwise/counter-clockwise |
+| `nav1` ... `nav6`, `play`, `knobset` | Press+release a function button (prox's NAV1-6, PLAY, KNOBSET) |
+| `ks1` ... `ks8` | Hold KNOBSET, press+release Button Expander button 1-8, release KNOBSET |
+| `ctlcw` / `ctlccw` / `ctlclick` | Turn or press the Control encoder |
+| `wait` | Do nothing for 10 UI cycles (about 100ms), e.g. `wait:50` to let a patch finish loading |
 
 Repeat a token with `token:N`, e.g. `cw:3`. Each action runs a few UI cycles
 before the next so LVGL processes it.
@@ -102,7 +107,8 @@ Focus starts on the first selectable item of the page, so `click` activates it,
 `cw click` the second, `cw cw click` the third, and so on. The synthesized
 events go through the real input driver, so this exercises the actual
 navigation/click code paths. (Key bindings come from `Ui::input_keys()`:
-cw=Right, ccw=Left, click=Down, back=Up.)
+cw=Right, ccw=Left, click=Down, back=Up, function buttons=F1-F8, Control
+encoder=`-`/`=`/`0`.)
 
 ## Notes & caveats
 

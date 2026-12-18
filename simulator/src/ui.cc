@@ -96,6 +96,7 @@ bool Ui::update() {
 	if (tm - last_page_task_tm >= 16) {
 		transfer_aux_button_events();
 		transfer_ext_button_events();
+		transfer_function_button_events();
 
 		metaparams.rotary_pushed.add_motion({.abs_pos = {}, .motion = input_driver.rotary_push_turn_motion()});
 		metaparams.rotary.add_motion({.abs_pos = {}, .motion = input_driver.rotary_turn_motion()});
@@ -228,9 +229,29 @@ void Ui::transfer_ext_button_events() {
 	metaparams.ext_buttons_high_events |= pressed;
 	metaparams.ext_buttons_low_events |= released;
 
-	// Like the firmware, block events from reaching the patch while Back is held
-	if (metaparams.button_exp_connected != 0 && !metaparams.meta_buttons[0].is_pressed())
+	// Like the firmware, block events from reaching the patch while Back or KnobSet is held
+	if (metaparams.button_exp_connected != 0 && !metaparams.meta_buttons[0].is_pressed() &&
+		!metaparams.function_button(FunctionButton::KnobSet).is_pressed())
 		audio_stream.add_ext_button_events(pressed, released);
+}
+
+void Ui::transfer_function_button_events() {
+	// Function buttons (prox's NAV1-6, PLAY, KNOBSET) and the Control encoder: SDL => metaparams (GUI)
+	auto pressed = input_driver.function_buttons_just_pressed();
+	auto released = input_driver.function_buttons_just_released();
+	for (unsigned i = 0; i < metaparams.function_buttons.size(); i++) {
+		if (pressed & (1u << i))
+			metaparams.function_buttons[i].register_rising_edge();
+		if (released & (1u << i))
+			metaparams.function_buttons[i].register_falling_edge();
+	}
+
+	metaparams.ctl_encoder.add_motion({.abs_pos = {}, .motion = input_driver.ctl_turn_motion()});
+
+	if (auto ev = input_driver.ctl_button_event(); ev == ButtonEvent::Pressed)
+		metaparams.ctl_encoder_button.register_rising_edge();
+	else if (ev == ButtonEvent::Released)
+		metaparams.ctl_encoder_button.register_falling_edge();
 }
 
 void Ui::transfer_params() {
