@@ -299,7 +299,7 @@ static USBH_StatusTypeDef USBH_MSC_ClassRequest(USBH_HandleTypeDef *phost)
 
       if (status == USBH_OK)
       {
-        MSC_Handle->max_lun = (MSC_Handle->max_lun > MAX_SUPPORTED_LUN) ? MAX_SUPPORTED_LUN : (MSC_Handle->max_lun + 1U);
+        MSC_Handle->max_lun = (MSC_Handle->max_lun >= MAX_SUPPORTED_LUN) ? MAX_SUPPORTED_LUN : (MSC_Handle->max_lun + 1U);
         USBH_UsrLog("Number of supported LUN: %d", MSC_Handle->max_lun);
 
         for (lun_idx = 0U; lun_idx < MSC_Handle->max_lun; lun_idx++)
