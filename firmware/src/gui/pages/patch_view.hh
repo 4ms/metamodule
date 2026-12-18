@@ -536,6 +536,11 @@ struct PatchViewPage : PageBase {
 		update_map_ring_style();
 	}
 
+	void release_displays() override {
+		dyn_draws.clear();
+		dynamic_elements_prepared = false;
+	}
+
 	void blur() override {
 		if (rearranging) {
 			// The group is set up for re-arranging, so make sure it gets rebuilt next time
@@ -551,9 +556,7 @@ struct PatchViewPage : PageBase {
 		file_menu.hide();
 		params.text_displays.stop_watching_all();
 
-		dyn_draws.clear();
-
-		dynamic_elements_prepared = false;
+		release_displays();
 
 		lv_hide(load_meter);
 		hscroll_bar.hide();
@@ -573,8 +576,7 @@ struct PatchViewPage : PageBase {
 		// this keeps the settings menu open, so the sliders give live feedback.
 		if (drawn_rack_layout != rack_layout()) {
 			// dyn_draws point into the module canvases that redraw_patch() is about to delete
-			dyn_draws.clear();
-			dynamic_elements_prepared = false;
+			release_displays();
 			redraw_patch();
 			return;
 		}
@@ -731,7 +733,7 @@ struct PatchViewPage : PageBase {
 
 private:
 	void prepare_dynamic_elements() {
-		if (dynamic_elements_prepared)
+		if (dynamic_elements_prepared || displays_suspended)
 			return;
 
 		if (patch_playloader.is_loading_patch())

@@ -1,5 +1,6 @@
 #pragma once
 #include "gui/helpers/lv_helpers.hh"
+#include "gui/helpers/idle_display.hh"
 #include "gui/pages/load_balance_panel.hh"
 #include "gui/slsexport/meta5/ui.h"
 #include "gui/slsexport/ui_local.h"
@@ -14,6 +15,8 @@
 #include "user_settings/view_settings.hh"
 #include <string>
 #include <utility>
+
+LV_FONT_DECLARE(ui_font_Star16);
 
 namespace MetaModule
 {
@@ -33,6 +36,8 @@ struct PatchDescriptionPanel {
 		, patches{patches}
 		, settings{settings}
 		, patch_mod_queue{patch_mod_queue}
+		, page_list{page_list}
+		, page_args{page_args}
 		, load_balance_panel{patch_playloader, patches, metaparams, view_settings, page_list, page_args} {
 
 		// Description
@@ -50,11 +55,13 @@ struct PatchDescriptionPanel {
 		create_controls();
 		lv_obj_move_to_index(poly_cont, 6);
 		lv_obj_move_to_index(ui_DescMIDIPolyNumLabel, 6);
+		lv_obj_move_to_index(idle_display_cont, 7);
 
 		lv_obj_add_event_cb(suggest_sr_drop, suggested_audio_changed_cb, LV_EVENT_VALUE_CHANGED, this);
 		lv_obj_add_event_cb(suggest_bs_drop, suggested_audio_changed_cb, LV_EVENT_VALUE_CHANGED, this);
 		lv_obj_add_event_cb(poly_drop, poly_changed_cb, LV_EVENT_VALUE_CHANGED, this);
 		lv_obj_add_event_cb(apply_settings_button, apply_settings_cb, LV_EVENT_CLICKED, this);
+		lv_obj_add_event_cb(idle_display_cont, idle_display_cb, LV_EVENT_CLICKED, this);
 
 		lv_obj_set_style_pad_row(ui_DescriptionPanel, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
 		lv_obj_set_style_pad_column(ui_DescriptionPanel, 8, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -73,6 +80,7 @@ struct PatchDescriptionPanel {
 		lv_group_add_obj(group, suggest_sr_drop);
 		lv_group_add_obj(group, suggest_bs_drop);
 		lv_group_add_obj(group, poly_drop);
+		lv_group_add_obj(group, idle_display_cont);
 		lv_group_add_obj(group, ui_DescriptionEditTextArea);
 		lv_group_add_obj(group, ui_DescriptionEditSaveButton);
 		lv_group_add_obj(group, ui_DescriptionEditCancelButton);
@@ -187,6 +195,7 @@ struct PatchDescriptionPanel {
 
 		lv_dropdown_set_selected(poly_drop, patch->midi_poly_num_setting); // 0 = Auto, 1-8 = hard-set
 		update_poly_chans_label();
+		update_idle_display_label();
 
 		set_suggested_audio_dropdowns();
 
@@ -255,6 +264,25 @@ private:
 		lv_obj_set_style_pad_left(suggest_bs_drop, 10, LV_STATE_DEFAULT);
 		lv_obj_set_style_pad_ver(suggest_bs_drop, 6, LV_STATE_DEFAULT);
 		lv_obj_set_width(suggest_bs_drop, 90);
+
+		// Idle Display: clicking it goes to that display in its module's view
+		idle_display_cont = lv_btn_create(ui_DescriptionPanel);
+		lv_obj_remove_style_all(idle_display_cont);
+		lv_obj_set_width(idle_display_cont, lv_pct(100));
+		lv_obj_set_height(idle_display_cont, LV_SIZE_CONTENT);
+		lv_obj_set_style_pad_hor(idle_display_cont, 2, LV_STATE_DEFAULT);
+		lv_obj_set_style_pad_ver(idle_display_cont, 4, LV_STATE_DEFAULT);
+		lv_obj_add_flag(idle_display_cont, LV_OBJ_FLAG_FLEX_IN_NEW_TRACK | LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+		lv_obj_add_style(idle_display_cont, &Gui::focus_style, LV_STATE_FOCUSED);
+		lv_obj_add_style(idle_display_cont, &Gui::focus_style, LV_STATE_FOCUS_KEY);
+
+		idle_display_label = lv_label_create(idle_display_cont);
+		lv_obj_set_width(idle_display_label, lv_pct(100));
+		lv_label_set_recolor(idle_display_label, true);
+		// The font has no star, which marks the Idle Display: fall back to a font that does
+		idle_display_font = ui_font_MuseoSansRounded50014;
+		idle_display_font.fallback = &ui_font_Star16;
+		lv_obj_set_style_text_font(idle_display_label, &idle_display_font, LV_STATE_DEFAULT);
 
 		// The panel has no gap between rows, so button rows need a spacer above them
 		auto add_button_spacer = [] {
@@ -326,6 +354,36 @@ private:
 			lv_label_set_text_fmt(ui_DescMIDIPolyNumLabel, "Active poly chans: %u", (unsigned)patch->midi_poly_num);
 		else
 			lv_label_set_text(ui_DescMIDIPolyNumLabel, "");
+	}
+
+	void update_idle_display_label() {
+		idle_display = patch ? resolve_idle_display(*patch) : std::nullopt;
+
+		if (idle_display) {
+			// The star is yellow, as in the module view's list (Gui::yellow_text adds a space after it)
+			auto text = "Idle Display ^d7ff6a \u2605" LV_TXT_COLOR_CMD ": " + idle_display->name;
+			lv_label_set_text(idle_display_label, text.c_str());
+			lv_obj_clear_state(idle_display_cont, LV_STATE_DISABLED);
+		} else {
+			lv_label_set_text(idle_display_label, "Idle Display: None");
+			// Skipped by the encoder, and does nothing if clicked
+			lv_obj_add_state(idle_display_cont, LV_STATE_DISABLED);
+		}
+	}
+
+	// Go to the Idle Display in its module's view. Changing pages closes this panel
+	static void idle_display_cb(lv_event_t *event) {
+		if (!event || !event->user_data)
+			return;
+		auto page = static_cast<PatchDescriptionPanel *>(event->user_data);
+		if (!page->idle_display)
+			return;
+
+		page->page_args.module_id = page->idle_display->module_id;
+		page->page_args.element_indices = page->idle_display->indices;
+		page->page_args.detail_mode = false;
+		page->page_list.update_state(PageId::PatchView, page->page_args);
+		page->page_list.request_new_page(PageId::ModuleView, page->page_args);
 	}
 
 	static void poly_changed_cb(lv_event_t *event) {
@@ -560,6 +618,11 @@ private:
 	lv_obj_t *suggest_bs_label = nullptr;
 	lv_obj_t *suggest_bs_drop = nullptr;
 
+	lv_obj_t *idle_display_cont = nullptr;
+	lv_obj_t *idle_display_label = nullptr;
+	lv_font_t idle_display_font{};
+	std::optional<ResolvedIdleDisplay> idle_display{};
+
 	lv_obj_t *apply_settings_button = nullptr;
 	lv_obj_t *close_button = nullptr;
 	lv_obj_t *load_balance_button = nullptr;
@@ -570,6 +633,8 @@ private:
 	OpenPatchManager &patches;
 	PatchSuggestedAudioSettings &settings;
 	PatchModQueue &patch_mod_queue;
+	PageList &page_list;
+	PageArguments &page_args;
 
 	LoadBalancePanel load_balance_panel;
 };
