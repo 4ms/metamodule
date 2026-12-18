@@ -4,8 +4,10 @@
 #include "drivers/i2c.hh"
 #include "drivers/rotary_fsm.hh"
 #include "util/debouncer.hh"
+#include "util/lockfree_fifo_spsc.hh"
 #include <array>
 #include <atomic>
+#include <span>
 
 namespace MetaModule
 {
@@ -22,6 +24,8 @@ namespace MetaModule
 // The buttons and encoder pushes are active low (the TCA9555's internal pull-ups), and debounced.
 // A bus that keeps failing, or a read that never finishes, stops that bus until process() (main loop)
 // resets it.
+//
+// Other chips on the buses (prox's LED drivers, on I2C3) get register writes in between the reads: queue_write().
 class ExpanderControls {
 public:
 	static constexpr unsigned NumExpanders = Controls::Expanders.size();
@@ -39,6 +43,19 @@ public:
 
 	// Main loop: resets a bus that stopped
 	void process();
+
+	static constexpr unsigned MaxWriteBytes = 16;
+	// Main loop: queues a register write to another chip on a bus (7-bit address), which goes out between the reads.
+	// Returns false if the queue is full, or it's too long.
+	bool queue_write(Controls::ExpanderConf::Bus bus, uint8_t chip_addr, uint8_t reg, std::span<const uint8_t> data);
+
+	// The queued writes that failed (they don't count as the bus failing), and that worked
+	uint32_t failed_writes() const {
+		return num_failed_writes.load(std::memory_order_relaxed);
+	}
+	uint32_t ok_writes() const {
+		return num_ok_writes.load(std::memory_order_relaxed);
+	}
 
 	// Detents turned since start()
 	int32_t encoder_position(unsigned enc) const {
@@ -68,6 +85,13 @@ private:
 	// Failed reads in a row on a bus before it's reset
 	static constexpr uint32_t ErrorsBeforeReset = 16;
 
+	struct Write {
+		uint8_t chip_addr;
+		uint8_t reg;
+		uint8_t len;
+		std::array<uint8_t, MaxWriteBytes> data;
+	};
+
 	struct Bus {
 		Bus(const mdrivlib::I2CConfig &conf, std::array<uint8_t, 2> exps)
 			: conf{conf}
@@ -83,6 +107,10 @@ private:
 		uint32_t ticks_in_flight = 0;
 		uint32_t errors_in_a_row = 0;
 		std::array<uint8_t, 2> rx{};
+		// queue_write() (main loop) -> step()
+		LockFreeFifoSpsc<Write, 16> writes;
+		Write cur_write{};
+		bool writing = false; // what's in flight is cur_write, not a read
 		// Set by update() when the bus needs a reset, cleared by process() when it's done
 		std::atomic<bool> stopped = false;
 	};
@@ -103,6 +131,8 @@ private:
 
 	uint32_t frame_ctr = 0;
 	bool started = false;
+	std::atomic<uint32_t> num_failed_writes = 0;
+	std::atomic<uint32_t> num_ok_writes = 0;
 
 	std::array<volatile uint16_t, NumExpanders> readings{};
 

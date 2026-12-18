@@ -28,6 +28,18 @@ using RedPwm = mdrivlib::TimPwmChan<RedPwmConf>;
 using GreenPwm = mdrivlib::TimPwmChan<GreenPwmConf>;
 using BluePwm = mdrivlib::TimPwmChan<BluePwmConf>;
 
-using ButtonLED = MixedRgbLed<RedPwm, GreenPwm, BluePwm>;
+// The panel's RGB button LEDs that the GUI lights (gui/knobset_button.hh): MP1 has only the knob set button's
+struct PanelLEDs {
+	void set_knobset(Color c) {
+		knobset_led.set_color(c);
+	}
+	void set_play(Color) {
+	}
+	void set_button(unsigned, Color) {
+	}
+
+private:
+	MixedRgbLed<RedPwm, GreenPwm, BluePwm> knobset_led;
+};
 
 } // namespace MetaModule

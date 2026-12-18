@@ -1,5 +1,7 @@
 #include "expander_controls.hh"
+#include <algorithm>
 #include <cstdio>
+#include <utility>
 
 namespace MetaModule
 {
@@ -53,6 +55,8 @@ void ExpanderControls::step(Bus &bus) {
 	if (bus.stopped.load(std::memory_order_acquire))
 		return;
 
+	bool was_write = false;
+
 	if (bus.in_flight) {
 		if (!bus.i2c.is_ready()) {
 			if (++bus.ticks_in_flight >= TimeoutTicks)
@@ -61,7 +65,16 @@ void ExpanderControls::step(Bus &bus) {
 		}
 
 		bus.in_flight = false;
-		if (bus.i2c.had_error()) {
+		was_write = std::exchange(bus.writing, false);
+
+		if (was_write) {
+			// Another chip: its errors aren't the expanders'
+			if (bus.i2c.had_error())
+				num_failed_writes.fetch_add(1, std::memory_order_relaxed);
+			else
+				num_ok_writes.fetch_add(1, std::memory_order_relaxed);
+
+		} else if (bus.i2c.had_error()) {
 			if (++bus.errors_in_a_row >= ErrorsBeforeReset) {
 				stop(bus);
 				return;
@@ -69,6 +82,24 @@ void ExpanderControls::step(Bus &bus) {
 		} else {
 			bus.errors_in_a_row = 0;
 			decode(bus.exps[bus.cur], (bus.rx[1] << 8) | bus.rx[0]);
+		}
+	}
+
+	// A queued write, but never two in a row, so the expanders are still read at least half as often
+	if (!was_write) {
+		if (auto write = bus.writes.get()) {
+			bus.cur_write = *write;
+			auto addr = bus.cur_write.chip_addr << 1;
+			if (bus.i2c.mem_write_IT(
+					addr, bus.cur_write.reg, I2C_MEMADD_SIZE_8BIT, bus.cur_write.data.data(), bus.cur_write.len) ==
+				mdrivlib::I2CPeriph::I2C_NO_ERR)
+			{
+				bus.in_flight = true;
+				bus.writing = true;
+				bus.ticks_in_flight = 0;
+				return;
+			}
+			num_failed_writes.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 
@@ -84,8 +115,23 @@ void ExpanderControls::step(Bus &bus) {
 	}
 }
 
+bool ExpanderControls::queue_write(Controls::ExpanderConf::Bus which,
+								   uint8_t chip_addr,
+								   uint8_t reg,
+								   std::span<const uint8_t> data) {
+	if (data.size() > MaxWriteBytes)
+		return false;
+
+	Write write{.chip_addr = chip_addr, .reg = reg, .len = uint8_t(data.size()), .data = {}};
+	std::copy(data.begin(), data.end(), write.data.begin());
+
+	auto &bus = buses[which == Controls::ExpanderConf::Bus::ControlsA ? 0 : 1];
+	return bus.writes.put(write);
+}
+
 void ExpanderControls::stop(Bus &bus) {
 	bus.in_flight = false;
+	bus.writing = false;
 	bus.stopped.store(true, std::memory_order_release);
 }
 

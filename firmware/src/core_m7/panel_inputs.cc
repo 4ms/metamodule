@@ -171,6 +171,7 @@ void PanelInputs::update_encoders(MetaParams &metaparams) {
 
 void PanelInputs::process() {
 	expanders.process();
+	leds.process(expanders);
 	print_changes();
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 #include "conf/p1_pins.hh"
 #include "core_m33/expander_controls.hh"
+#include "core_m7/panel_leds.hh"
 #include "drivers/pin.hh"
 #include "drivers/rotary_fsm.hh"
 #include "params/metaparams.hh"
@@ -26,6 +27,8 @@ namespace MetaModule
 // fill_param_block()), at the timer's priority, so the two don't preempt each other.
 //
 // For bring-up (there's no screen yet), process() (main loop) reports every control's changes on the console.
+//
+// process() also lights the button LEDs as the GUI asks (panel_leds.hh): their drivers are on an expander bus.
 class PanelInputs {
 public:
 	// Main context: the expanders' I2Cs, and the timer (at this interrupt priority)
@@ -53,6 +56,7 @@ private:
 	void print_changes();
 
 	ExpanderControls expanders;
+	PanelLeds leds;
 
 	// (p1 has no pull-ups on them: the pads')
 	mdrivlib::Pin nav_a{P1Pins::NavEncA, mdrivlib::PinMode::Input, mdrivlib::PinPull::Up};

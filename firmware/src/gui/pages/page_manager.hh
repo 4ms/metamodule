@@ -134,6 +134,8 @@ public:
 
 		handle_function_buttons();
 
+		update_button_lights();
+
 		if (auto newpage = page_list.get_requested_page()) {
 			if (newpage->page) {
 				cur_page->blur();
@@ -274,9 +276,16 @@ public:
 					next_knobset = MathTools::wrap<int>(knobset_change + cur_knobset, 0, num_knobsets - 1);
 				}
 
+				// Detect KnobSet button + Button expander button N: Knob Set N
+				if (auto events = take_knobset_button_events(); events && std::countr_zero(events) % 8 < num_knobsets) {
+					next_knobset = std::countr_zero(events) % 8;
+				}
+
 				// Detect Back button + Button expander
 				// Filter out disconnected button expanders and ones for which this feature is not enabled
-				if (auto exp = (info.settings.button_exp_knobset.button_expander & metaparams.button_exp_connected)) {
+				else if (auto exp =
+							 (info.settings.button_exp_knobset.button_expander & metaparams.button_exp_connected))
+				{
 					bool back_pressed = true;
 
 					if (info.settings.button_exp_knobset.require_back) {
@@ -331,6 +340,39 @@ public:
 		if (button_light.display_knobset() != info.page_list.get_active_knobset()) {
 			button_light.display_knobset(info.page_list.get_active_knobset());
 		}
+
+		// While KnobSet is held, the Button Expander buttons only choose knob sets
+		take_knobset_button_events();
+	}
+
+	// While the KnobSet function button is held: takes the Button Expander buttons' presses (they don't go to the
+	// page, and the audio ignores them too)
+	uint32_t take_knobset_button_events() {
+		auto &metaparams = info.metaparams;
+		auto &knobset_button = metaparams.function_button(FunctionButton::KnobSet);
+
+		// Forget the presses from before it was held
+		if (knobset_button.is_just_pressed())
+			metaparams.ext_buttons_high_events = 0;
+		knobset_button.is_just_released();
+
+		if (!knobset_button.is_pressed())
+			return 0;
+
+		auto events = metaparams.ext_buttons_high_events;
+		metaparams.ext_buttons_high_events = 0;
+		metaparams.ext_buttons_low_events = 0;
+		return events;
+	}
+
+	void update_button_lights() {
+		using enum ButtonLight::PlayState;
+		auto play = info.patch_playloader.is_playing()			? Playing :
+					info.open_patch_manager.get_playing_patch() ? Paused :
+																  NoPatch;
+		button_light.update(play, info.metaparams.function_button(FunctionButton::KnobSet).is_pressed(), lv_tick_get());
+	}
+
 	// The function buttons (prox's panel): NAV1-6 jump to pages, PLAY plays or pauses. (KNOBSET is in
 	// handle_knobset_change())
 	void handle_function_buttons() {
