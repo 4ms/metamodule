@@ -38,6 +38,9 @@ struct MetaParams {
 	RotaryMotion rotary_pushed{};
 	std::array<Toggler, PanelDef::NumMetaRgbButton> meta_buttons{};
 	std::array<Toggler, NumFunctionButtons> function_buttons{};
+	// The Control encoder (prox's CTLENC). Platforms without one never move it.
+	Toggler ctl_encoder_button;
+	RotaryMotion ctl_encoder{};
 
 	// Audio -> GUI
 	uint8_t audio_load = 0;
@@ -84,6 +87,9 @@ struct MetaParams {
 			but.reset();
 		for (auto &but : function_buttons)
 			but.reset();
+		ctl_encoder_button.reset();
+		ctl_encoder.motion = 0;
+		ctl_encoder.abs_pos = 0;
 		rotary_button.reset();
 		rotary.motion = 0;
 		rotary.abs_pos = 0;
@@ -109,6 +115,9 @@ struct MetaParams {
 
 		for (auto [but, thatbut] : zip(function_buttons, that.function_buttons))
 			but.transfer_events(thatbut);
+		ctl_encoder_button.transfer_events(that.ctl_encoder_button);
+		ctl_encoder.add_motion(that.ctl_encoder);
+
 		rotary_button.transfer_events(that.rotary_button);
 		rotary.add_motion(that.rotary);
 		rotary_pushed.add_motion(that.rotary_pushed);
@@ -152,6 +161,9 @@ struct MetaParams {
 
 		for (auto [but, thatbut] : zip(function_buttons, that.function_buttons))
 			but.transfer_events(thatbut);
+		ctl_encoder_button.transfer_events(that.ctl_encoder_button);
+		ctl_encoder.transfer_motion(that.ctl_encoder);
+
 		rotary_button.transfer_events(that.rotary_button);
 		rotary.transfer_motion(that.rotary);
 		rotary_pushed.transfer_motion(that.rotary_pushed);

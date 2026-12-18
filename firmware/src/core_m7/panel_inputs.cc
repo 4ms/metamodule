@@ -50,7 +50,10 @@ void PanelInputs::tick() {
 		nav_encoder_pos = nav_encoder_pos + m;
 	}
 	ctl_rotary.update(!ctl_b.read_raw(), !ctl_a.read_raw());
-	ctl_encoder_pos = ctl_encoder_pos + ctl_rotary.read_position();
+	if (auto m = ctl_rotary.read_position(); m != 0) {
+		ctl_motion += m;
+		ctl_encoder_pos = ctl_encoder_pos + m;
+	}
 
 	nav_button.register_state(!nav_but.read_raw());
 	back_button.register_state(!back_but.read_raw());
@@ -87,6 +90,10 @@ void PanelInputs::update_metaparams(MetaParams &metaparams) {
 	update_button_expander(metaparams);
 	update_function_buttons(metaparams);
 	update_encoders(metaparams);
+
+	metaparams.ctl_encoder_button.transfer_events(ctl_button);
+	metaparams.ctl_encoder.motion = ctl_motion;
+	ctl_motion = 0;
 }
 
 // Same as MP2's PanelControls::update_rotary() (MP1's Controls::update_rotary())

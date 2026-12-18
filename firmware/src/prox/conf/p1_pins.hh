@@ -24,8 +24,8 @@ constexpr PinDef GpioInt3{GPIO::_3, PinNum::_24, {IOMUXC_SAI5_RXD3_GPIO3_IO24}};
 constexpr PinDef JackBoardInt{GPIO::_3, PinNum::_20, {IOMUXC_SAI5_RXC_GPIO3_IO20}};
 
 // Encoders and buttons, to ground
-constexpr PinDef CtlEncA{GPIO::_1, PinNum::_16, {IOMUXC_ENET_MDC_GPIO1_IO16}};	  // (PC3)
-constexpr PinDef CtlEncB{GPIO::_1, PinNum::_17, {IOMUXC_ENET_MDIO_GPIO1_IO17}};	  // (PC9)
+constexpr PinDef CtlEncA{GPIO::_1, PinNum::_17, {IOMUXC_ENET_MDIO_GPIO1_IO17}};	  // (PC9) <-|
+constexpr PinDef CtlEncB{GPIO::_1, PinNum::_16, {IOMUXC_ENET_MDC_GPIO1_IO16}};	  // (PC3) <-+--swapped
 constexpr PinDef CtlEncBut{GPIO::_1, PinNum::_18, {IOMUXC_ENET_TD3_GPIO1_IO18}};  // (PH10)
 constexpr PinDef NavEncA{GPIO::_1, PinNum::_19, {IOMUXC_ENET_TD2_GPIO1_IO19}};	  // (PC6)
 constexpr PinDef NavEncB{GPIO::_1, PinNum::_20, {IOMUXC_ENET_TD1_GPIO1_IO20}};	  // (PA10)

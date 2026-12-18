@@ -341,6 +341,9 @@ struct ModuleViewPage : PageBase {
 
 		if (mode == ViewMode::List && !action_menu.is_visible() && !settings_menu.is_visible()) {
 			handle_quick_assign();
+
+			if (!mapping_pane.control_popup_visible())
+				handle_ctl_encoder();
 		}
 
 		if (settings.module_view.float_loadmeter) {
@@ -513,6 +516,7 @@ private:
 	void click_cable_destination(unsigned drawn_idx);
 	void click_altparam_action(DrawnElement const &drawn_element);
 	void manual_control_popup(DrawnElement const &drawn_element);
+	void handle_ctl_encoder();
 	void send_param_value(float value, GuiElement const &gui_element);
 	void click_graphic_display(DrawnElement const &drawn_element, DynamicGraphicDisplay const *el);
 	void click_normal_element(DrawnElement const &drawn_element);

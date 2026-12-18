@@ -1,5 +1,6 @@
 #include "CoreModules/elements/units.hh"
 #include "gui/elements/redraw.hh"
+#include "gui/elements/step_param_value.hh"
 #include "gui/pages/module_view/group_member_name.hh"
 #include "gui/pages/module_view/module_view.hh"
 #include "gui/pages/module_view/roller_helpers.hh"
@@ -483,6 +484,37 @@ void ModuleViewPage::click_altparam_action(DrawnElement const &drawn_element) {
 		};
 		patch_mod_queue.put(SetStaticParam{.param = sp});
 
+		patch->set_or_add_static_knob_value(sp.module_id, sp.param_id, sp.value);
+	}
+}
+
+// The Control encoder (prox) turns the param that's highlighted in the roller, as if it were mapped to it
+void ModuleViewPage::handle_ctl_encoder() {
+	auto clicks = metaparams.ctl_encoder.use_motion();
+	if (clicks == 0 || !is_patch_playloaded)
+		return;
+
+	auto drawn_element = get_highlighted_element();
+	if (!drawn_element)
+		return;
+
+	// Only params that turning changes (not jacks, lights, momentary buttons...)
+	if (!step_param_value(drawn_element->element, 0.f, 0))
+		return;
+
+	auto module_id = drawn_element->gui_element.module_idx;
+	auto param_id = drawn_element->gui_element.idx.param_idx;
+
+	// An Encoder's value isn't 0..1: it's the patch's (as the manual control popup)
+	auto value = std::holds_alternative<Encoder>(drawn_element->element) ?
+					 patch->get_static_knob_value(module_id, param_id) :
+					 std::optional{patch_playloader.param_value(module_id, param_id)};
+	if (!value)
+		return;
+
+	if (auto new_value = step_param_value(drawn_element->element, *value, clicks)) {
+		StaticParam sp{.module_id = module_id, .param_id = param_id, .value = *new_value};
+		patch_mod_queue.put(SetStaticParam{.param = sp});
 		patch->set_or_add_static_knob_value(sp.module_id, sp.param_id, sp.value);
 	}
 }

@@ -152,6 +152,10 @@ public:
 		handle_write_settings();
 
 		screensaver.update();
+
+		// Pages that use the Control encoder (e.g. ModuleView) took its motion: don't let it build up for later
+		info.metaparams.ctl_encoder.use_motion();
+		info.metaparams.ctl_encoder_button.clear_events();
 	}
 
 	// Blur the current page and jump to MainMenu if we're on a page related to a patch.

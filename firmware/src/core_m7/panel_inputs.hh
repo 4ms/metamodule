@@ -88,6 +88,7 @@ private:
 	void update_headphone_amp();
 	bool rotary_moved_while_pressed = false;
 	int32_t nav_motion = 0; // tick() -> update_metaparams()
+	int32_t ctl_motion = 0; // tick() -> update_metaparams()
 	volatile int32_t nav_encoder_pos = 0;
 	volatile int32_t ctl_encoder_pos = 0;
 
