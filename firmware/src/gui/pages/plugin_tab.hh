@@ -216,6 +216,11 @@ struct PluginTab : SystemMenuTab {
 		return plugin_manager.is_idle();
 	}
 
+	// Loading only progresses while this tab is active
+	bool is_busy() override {
+		return is_loading_all || load_in_progress_obj;
+	}
+
 private:
 	void reset_group() {
 		lv_group_remove_all_objs(group);

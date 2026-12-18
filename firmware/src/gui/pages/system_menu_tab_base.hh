@@ -20,6 +20,11 @@ struct SystemMenuTab {
 	virtual bool is_idle() {
 		return false;
 	}
+
+	// Back can't leave the tab now (an operation that can't be interrupted, or one that must finish here)
+	virtual bool is_busy() {
+		return false;
+	}
 };
 
 } // namespace MetaModule

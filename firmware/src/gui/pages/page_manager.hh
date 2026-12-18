@@ -67,6 +67,9 @@ class PageManager {
 	PatchLocation midi_pc_target_loc{};
 	PageId midi_pc_target_page = PageId::PatchView;
 
+	// A NAV button's page, waiting for the current page to let go (e.g. a patch file is saving)
+	std::optional<PageId> pending_nav_page;
+
 public:
 	PageBase *cur_page = &page_mainmenu;
 
@@ -128,6 +131,8 @@ public:
 		update_screensaver();
 
 		handle_back_event();
+
+		handle_function_buttons();
 
 		if (auto newpage = page_list.get_requested_page()) {
 			if (newpage->page) {
@@ -322,6 +327,97 @@ public:
 		if (button_light.display_knobset() != info.page_list.get_active_knobset()) {
 			button_light.display_knobset(info.page_list.get_active_knobset());
 		}
+	// The function buttons (prox's panel): NAV1-6 jump to pages, PLAY plays or pauses. (KNOBSET is in
+	// handle_knobset_change())
+	void handle_function_buttons() {
+		for (auto nav : {FunctionButton::Nav1,
+						 FunctionButton::Nav2,
+						 FunctionButton::Nav3,
+						 FunctionButton::Nav4,
+						 FunctionButton::Nav5,
+						 FunctionButton::Nav6})
+		{
+			auto &button = info.metaparams.function_button(nav);
+			button.is_just_released();
+			if (button.is_just_pressed()) {
+				// As Back: a press only wakes the screensaver
+				if (screensaver.is_active())
+					screensaver.wake();
+				else if (auto page = nav_button_page(nav))
+					pending_nav_page = page;
+			}
+		}
+
+		auto &play = info.metaparams.function_button(FunctionButton::Play);
+		play.is_just_released();
+		if (play.is_just_pressed()) {
+			screensaver.wake();
+			// (Resuming can ask about missing plugins: not while that's already happening)
+			if (!missing_plugins.is_active() && !missing_plugins.is_visible())
+				cur_page->toggle_play();
+		}
+
+		if (pending_nav_page)
+			handle_nav();
+	}
+
+	static std::optional<PageId> nav_button_page(FunctionButton nav) {
+		switch (nav) {
+			case FunctionButton::Nav1:
+				return PageId::MainMenu;
+			case FunctionButton::Nav2:
+				return PageId::PatchView;
+			case FunctionButton::Nav3:
+				return PageId::KnobSetView;
+			case FunctionButton::Nav5:
+				return PageId::JackMapView;
+			default: // Nav4: Mixer (to do), Nav6: user's choice (to do)
+				return std::nullopt;
+		}
+	}
+
+	// Leaves the current page for pending_nav_page, as if Back closed what's open, and then the page was chosen
+	void handle_nav() {
+		// Saving a patch: go when it's done
+		if (info.patch_playloader.is_saving())
+			return;
+
+		auto target = *pending_nav_page;
+		pending_nav_page.reset();
+
+		PageArguments args{};
+		if (target != PageId::MainMenu) {
+			// The pages of the open patch
+			if (!info.open_patch_manager.get_view_patch())
+				return;
+
+			args.patch_loc = info.open_patch_manager.get_view_patch_loc();
+			args.patch_loc_hash = info.open_patch_manager.get_view_patch_loc_hash();
+
+			if (target == PageId::KnobSetView) {
+				bool viewing_playing_patch = info.open_patch_manager.get_view_patch_loc_hash() ==
+											 info.open_patch_manager.get_playing_patch_loc_hash();
+				args.view_knobset_id = viewing_playing_patch ? page_list.get_active_knobset() : 0;
+			}
+		}
+
+		// Loading missing plugins: Back doesn't stop that either
+		if (missing_plugins.is_active())
+			return;
+
+		// Close the dialogs over the page
+		if (file_browser.is_visible())
+			file_browser.hide();
+		if (file_save_dialog.is_visible())
+			file_save_dialog.hide();
+		if (missing_plugins.is_visible())
+			missing_plugins.cancel();
+
+		if (!cur_page->prepare_to_leave())
+			return;
+
+		page_list.update_state(cur_page->id, cur_page->args);
+		page_list.request_new_page(target, args);
 	}
 
 	void handle_midi_pc_patch_load() {

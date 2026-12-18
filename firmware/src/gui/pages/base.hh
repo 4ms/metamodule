@@ -142,6 +142,44 @@ struct PageBase {
 	virtual void update() {
 	}
 
+	// Before a function button (prox's NAV buttons) leaves this page for another: returns whether it can leave now.
+	// blur() closes the page's popups, so most pages leave at once. A page that Back can't leave during an operation
+	// (e.g. a firmware update) handles the press as it handles Back, and returns false.
+	virtual bool prepare_to_leave() {
+		return true;
+	}
+
+	// PatchView's Play button, and the PLAY function button: plays the view patch, or (if it's already playing, or
+	// there is none) pauses or resumes the playing patch
+	void toggle_play() {
+		auto view_patch = patches.get_view_patch();
+		if (view_patch && patches.get_view_patch_loc_hash() != patches.get_playing_patch_loc_hash()) {
+			// Don't try to load missing plugins if we play the patch for the first time.
+			// Because in order to get here, the user just opened the patch and would have been asked a moment ago.
+			patch_playloader.request_load_view_patch();
+			return;
+		}
+
+		auto playing_patch = patches.get_playing_patch();
+		if (!playing_patch)
+			return;
+
+		if (patch_playloader.is_audio_muted()) {
+			missing_plugins.start(playing_patch, group, [this](bool did_load) {
+				if (did_load) {
+					patch_playloader.request_reload_playing_patch(true);
+					gui_state.force_redraw_patch = true;
+				} else {
+					patch_playloader.apply_suggested_audio_settings();
+					patch_playloader.resume_audio();
+				}
+			});
+
+		} else {
+			patch_playloader.stop_audio();
+		}
+	}
+
 	bool patch_is_playing(std::optional<PatchLocHash> patch_loc_hash) {
 		if (patch_loc_hash.has_value()) {
 			return (patch_loc_hash.value() == patches.get_playing_patch_loc_hash());

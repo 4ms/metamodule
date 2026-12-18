@@ -98,6 +98,7 @@ struct PatchViewFileMenu {
 		confirm_popup.hide();
 		midi_pc_dialog.hide();
 		hide_menu();
+		unpark_menu();
 	}
 
 	void hide_menu() {
@@ -163,6 +164,10 @@ struct PatchViewFileMenu {
 	}
 
 	void update() {
+		// The save dialog closed (saved, or Back): take away the menu it left behind
+		if (!patch_save_dialog.is_visible())
+			unpark_menu();
+
 		if (is_active()) {
 			process_delete_file();
 			process_revert_patch();
@@ -303,11 +308,20 @@ private:
 		current_action = method;
 		patch_save_dialog.prepare_focus(method);
 
+		// The menu stays behind the save dialog, off to the side, until the dialog closes
 		lv_obj_set_x(ui_PatchFileMenu, ui_px(200));
 		visible = false;
+		parked = true;
 
 		hide_menu();
 		patch_save_dialog.show(base_group);
+	}
+
+	void unpark_menu() {
+		if (parked) {
+			DropOutToRight_Animation(ui_PatchFileMenu, 0);
+			parked = false;
+		}
 	}
 
 	bool is_viewpatch_default() {
@@ -470,6 +484,7 @@ private:
 	lv_group_t *group;
 	lv_group_t *base_group = nullptr;
 	bool visible = false;
+	bool parked = false; // show_save_dialog() moved the menu aside
 
 	bool filesystem_changed = false;
 	bool was_playing = false;

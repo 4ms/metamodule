@@ -46,10 +46,14 @@ struct FirmwareUpdateTab : SystemMenuTab {
 			confirm_popup.hide();
 			return true;
 		}
-		if (state == State::Idle || state == State::Failed)
-			return false;
-		else
+		if (is_busy())
 			return true; //Consume back event: un-interruptable operation in progress
+		else
+			return false;
+	}
+
+	bool is_busy() override {
+		return state != State::Idle && state != State::Failed;
 	}
 
 	void update() override {

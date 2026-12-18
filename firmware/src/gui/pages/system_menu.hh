@@ -116,14 +116,36 @@ struct SystemMenuPage : PageBase {
 	void blur() final {
 	}
 
+	// As Back: closes the tab's popups (and stops what Back stops, e.g. a calibration). A tab that Back can't leave
+	// (e.g. during a firmware update) gets one Back, and the page stays.
+	bool prepare_to_leave() final {
+		if (active_tab->is_busy()) {
+			active_tab->consume_back_event();
+			return false;
+		}
+
+		// One popup per Back, so there could be a few
+		constexpr unsigned MaxBacks = 8;
+		for (unsigned i = 0; i < MaxBacks; i++) {
+			if (!active_tab->consume_back_event()) {
+				forget_closed_patch_pages();
+				return true;
+			}
+		}
+		return false;
+	}
+
 private:
 	void leave_page() {
-		// (Un)loading a plugin that the open patch uses closes the patch,
-		// so we can't go back to a page that edits it
+		forget_closed_patch_pages();
+		page_list.request_last_page();
+	}
+
+	// (Un)loading a plugin that the open patch uses closes the patch,
+	// so we can't go back to a page that edits it
+	void forget_closed_patch_pages() {
 		if (!patches.get_view_patch())
 			page_list.remove_history_matching_args({});
-
-		page_list.request_last_page();
 	}
 
 	static void tab_cb(lv_event_t *event) {

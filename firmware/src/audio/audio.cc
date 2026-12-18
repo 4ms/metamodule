@@ -255,8 +255,10 @@ void AudioStream::process(CombinedAudioBlock &audio_block, ParamBlock &param_blo
 	param_block.metaparams.midi_poly_chans = player.get_midi_poly_num();
 	param_block.metaparams.midi_14bit_mode = patch_loader.is_midi_14bit_enabled();
 
-	// Button Expander: block events if Back button is held down
-	if (param_block.metaparams.button_exp_connected != 0 && !param_block.metaparams.meta_buttons[0].is_pressed()) {
+	// Button Expander: block events if Back or KnobSet is held down (the GUI uses them to change knob sets)
+	if (param_block.metaparams.button_exp_connected != 0 && !param_block.metaparams.meta_buttons[0].is_pressed() &&
+		!param_block.metaparams.function_button(FunctionButton::KnobSet).is_pressed())
+	{
 		handle_button_events(param_block.metaparams.ext_buttons_high_events, 1.f);
 		handle_button_events(param_block.metaparams.ext_buttons_low_events, 0.f);
 	}
@@ -608,6 +610,8 @@ ParamBlock &AudioStream::cache_params(unsigned block) {
 	local_params.metaparams.encoder_clicks = param_blocks[block].metaparams.encoder_clicks;
 	local_params.metaparams.meta_buttons[0].set_state_no_events(
 		param_blocks[block].metaparams.meta_buttons[0].is_pressed());
+	local_params.metaparams.function_button(FunctionButton::KnobSet)
+		.set_state_no_events(param_blocks[block].metaparams.function_button(FunctionButton::KnobSet).is_pressed());
 	local_params.metaparams.clipped_outs = 0;
 
 	// 31.5 - 31.7us

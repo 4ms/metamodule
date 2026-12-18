@@ -21,7 +21,8 @@ namespace MetaModule
 // - the headphone amp, as MP2's: on (HP_SHUTDOWN low) only while headphones are plugged in (HP_SENSE high, debounced)
 //
 // update_metaparams() passes them on as MP2 does: the nav encoder (MP1's rotary), Back (MP1's button 0), BUT1-8
-// (MP1's first Button Expander), and the knob encoders' clicks. It runs from the HSEM interrupt (PanelControls'
+// (MP1's first Button Expander), and the knob encoders' clicks. And (prox only) NAV1-6, PLAY and KNOBSET as the GUI's
+// function buttons, and the control encoder and its button. It runs from the HSEM interrupt (PanelControls'
 // fill_param_block()), at the timer's priority, so the two don't preempt each other.
 //
 // For bring-up (there's no screen yet), process() (main loop) reports every control's changes on the console.
@@ -47,6 +48,7 @@ private:
 
 	void update_rotary(MetaParams &metaparams);
 	void update_button_expander(MetaParams &metaparams);
+	void update_function_buttons(MetaParams &metaparams);
 	void update_encoders(MetaParams &metaparams);
 	void print_changes();
 

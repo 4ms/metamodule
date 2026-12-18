@@ -22,6 +22,11 @@ struct JackSenseFault {
 	};
 };
 
+// Panel buttons with a fixed job in the GUI (prox's NAV1-6, PLAY and KNOBSET). Platforms without them never press
+// them.
+enum class FunctionButton : uint8_t { Nav1, Nav2, Nav3, Nav4, Nav5, Nav6, Play, KnobSet };
+inline constexpr unsigned NumFunctionButtons = 8;
+
 // A catch-all of data shared between cores
 // TODO: separate out into data that follows the same paths
 struct MetaParams {
@@ -32,6 +37,7 @@ struct MetaParams {
 	RotaryMotion rotary{};
 	RotaryMotion rotary_pushed{};
 	std::array<Toggler, PanelDef::NumMetaRgbButton> meta_buttons{};
+	std::array<Toggler, NumFunctionButtons> function_buttons{};
 
 	// Audio -> GUI
 	uint8_t audio_load = 0;
@@ -69,8 +75,14 @@ struct MetaParams {
 		clear();
 	}
 
+	Toggler &function_button(FunctionButton but) {
+		return function_buttons[static_cast<unsigned>(but)];
+	}
+
 	void clear() {
 		for (auto &but : meta_buttons)
+			but.reset();
+		for (auto &but : function_buttons)
 			but.reset();
 		rotary_button.reset();
 		rotary.motion = 0;
@@ -95,6 +107,8 @@ struct MetaParams {
 		for (auto [but, thatbut] : zip(meta_buttons, that.meta_buttons))
 			but.transfer_events(thatbut);
 
+		for (auto [but, thatbut] : zip(function_buttons, that.function_buttons))
+			but.transfer_events(thatbut);
 		rotary_button.transfer_events(that.rotary_button);
 		rotary.add_motion(that.rotary);
 		rotary_pushed.add_motion(that.rotary_pushed);
@@ -136,6 +150,8 @@ struct MetaParams {
 		for (auto [but, thatbut] : zip(meta_buttons, that.meta_buttons))
 			but.transfer_events(thatbut);
 
+		for (auto [but, thatbut] : zip(function_buttons, that.function_buttons))
+			but.transfer_events(thatbut);
 		rotary_button.transfer_events(that.rotary_button);
 		rotary.transfer_motion(that.rotary);
 		rotary_pushed.transfer_motion(that.rotary_pushed);

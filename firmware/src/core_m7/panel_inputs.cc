@@ -85,6 +85,7 @@ void PanelInputs::update_metaparams(MetaParams &metaparams) {
 	update_rotary(metaparams);
 	metaparams.meta_buttons[0].transfer_events(back_button);
 	update_button_expander(metaparams);
+	update_function_buttons(metaparams);
 	update_encoders(metaparams);
 }
 
@@ -129,6 +130,24 @@ void PanelInputs::update_button_expander(MetaParams &metaparams) {
 		if (but.just_went_low())
 			metaparams.ext_buttons_low_events |= (1 << i);
 	}
+}
+
+// NAV1-6, PLAY and KNOBSET: the GUI's function buttons
+void PanelInputs::update_function_buttons(MetaParams &metaparams) {
+	using enum Controls::Button;
+	constexpr std::array<std::pair<FunctionButton, Controls::Button>, NumFunctionButtons> buttons{{
+		{FunctionButton::Nav1, Nav1},
+		{FunctionButton::Nav2, Nav2},
+		{FunctionButton::Nav3, Nav3},
+		{FunctionButton::Nav4, Nav4},
+		{FunctionButton::Nav5, Nav5},
+		{FunctionButton::Nav6, Nav6},
+		{FunctionButton::Play, Play},
+		{FunctionButton::KnobSet, Knobset},
+	}};
+
+	for (auto [fb, but] : buttons)
+		metaparams.function_button(fb).transfer_events(expanders.button(unsigned(but)));
 }
 
 // Same as MP2's: the knob encoders ENC1..16, their clicks since the last block
