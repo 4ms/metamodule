@@ -1,6 +1,6 @@
 #include "CoreModules/elements/units.hh"
 #include "gui/elements/redraw.hh"
-#include "gui/helpers/selected_display.hh"
+#include "gui/helpers/idle_display.hh"
 #include "gui/pages/module_view/group_member_name.hh"
 #include "gui/pages/module_view/module_view.hh"
 #include "gui/pages/module_view/roller_helpers.hh"
@@ -143,7 +143,7 @@ void ModuleViewPage::populate_roller() {
 		append_connected_jack_name(opts, gui_el.idx, gui_el.module_idx, *patch);
 
 		// ★ (from ui_font_Star16, the roller font's fallback)
-		if (is_selected_display(drawn_element))
+		if (is_idle_display(drawn_element))
 			opts += " " + Gui::yellow_text("\u2605");
 
 		opts += "\n";

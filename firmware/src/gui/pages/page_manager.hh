@@ -2,7 +2,7 @@
 #include "fs/helpers.hh"
 #include "gui/elements/idle_display_overlay.hh"
 #include "gui/elements/screensaver.hh"
-#include "gui/helpers/selected_display.hh"
+#include "gui/helpers/idle_display.hh"
 #include "gui/knobset_button.hh"
 #include "gui/notify/clip_indicators.hh"
 #include "gui/notify/display.hh"
@@ -65,7 +65,7 @@ class PageManager {
 	MidiMapViewPage page_midimap{info};
 	FullscreenGraphicPage page_fullscreen_graphic{info};
 
-	SelectedDisplayCheck idle_display_check;
+	IdleDisplayCheck idle_display_check;
 	IdleDisplayOverlay idle_display_overlay{info.patch_playloader};
 
 	enum class MidiPCLoadState { Idle, Requesting, Loading };
@@ -152,7 +152,7 @@ public:
 
 		handle_write_settings();
 
-		check_selected_display();
+		check_idle_display();
 
 		update_screensaver_timeout();
 	}
@@ -405,7 +405,7 @@ public:
 	// Warn when a patch starts playing if its Idle Display can't be found, e.g. a patch made in
 	// VCV Rack that refers to a display this module doesn't have here. Warn again whenever the
 	// entry changes or the patch is reloaded.
-	void check_selected_display() {
+	void check_idle_display() {
 		if (info.patch_playloader.is_loading_patch()) {
 			idle_display_check.reset();
 			return;
@@ -415,11 +415,11 @@ public:
 		if (!patch)
 			return;
 
-		auto ss = patch->find_selected_display();
+		auto ss = patch->find_idle_display();
 		if (!idle_display_check.needs_check(info.open_patch_manager.get_playing_patch_loc_hash(), ss))
 			return;
 
-		if (ss && !selected_display_light_idx(*patch)) {
+		if (ss && !idle_display_light_idx(*patch)) {
 			info.notify_queue.put({"Idle Display not found on " + module_display_name(*patch, ss->module_id) +
 									   ": the screensaver will be blank",
 								   Notification::Priority::Info,
@@ -484,7 +484,7 @@ public:
 		idle_display_overlay.draw();
 	}
 
-	void show_idle_display(ResolvedSelectedDisplay const &idle_display) {
+	void show_idle_display(ResolvedIdleDisplay const &idle_display) {
 		cur_page->suspend_displays();
 		idle_display_overlay.show(*info.open_patch_manager.get_playing_patch(), idle_display);
 		screensaver.enter_display_mode();
@@ -506,7 +506,7 @@ public:
 	}
 
 	// The Idle Display to show now, or nullopt if the screen should be blank
-	std::optional<ResolvedSelectedDisplay> find_idle_display() const {
+	std::optional<ResolvedIdleDisplay> find_idle_display() const {
 		// The full-screen page draws a module display itself, and stays up instead of the Idle Display
 		if (cur_page == &page_fullscreen_graphic)
 			return std::nullopt;
@@ -518,7 +518,7 @@ public:
 		if (!patch)
 			return std::nullopt;
 
-		return resolve_selected_display(*patch);
+		return resolve_idle_display(*patch);
 	}
 
 	void handle_back_event() {

@@ -12,8 +12,6 @@
 namespace MetaModule
 {
 
-// The patch's Idle Display is stored in the patch as its "selected display".
-
 // A graphic display that the module view lists and can show full-screen, and so can be the
 // patch's Idle Display. Tiny displays are treated as lights (see ModView::is_light_only), and
 // unnamed elements are not listed.
@@ -40,7 +38,7 @@ inline std::string_view display_name(Element const &el) {
 	return name.substr(0, name.find_first_of("\n\0"sv));
 }
 
-inline std::string selected_display_message(PatchData const &pd, uint16_t module_id, Element const &el) {
+inline std::string idle_display_message(PatchData const &pd, uint16_t module_id, Element const &el) {
 	auto name = display_name(el);
 
 	std::string msg = "Idle Display: ";
@@ -52,7 +50,7 @@ inline std::string selected_display_message(PatchData const &pd, uint16_t module
 // Index in info.elements of the display an Idle Display entry refers to, or nullopt if there's
 // no such full-screen display. Entries with a position (from VCV Rack) match the display whose
 // top-left corner is nearest, within 1mm.
-inline std::optional<unsigned> find_selected_display_element(ModuleInfoView const &info, SelectedDisplay const &ss) {
+inline std::optional<unsigned> find_idle_display_element(ModuleInfoView const &info, IdleDisplay const &ss) {
 	constexpr float Tolerance_mm = 1.f;
 
 	std::optional<unsigned> found{};
@@ -84,7 +82,7 @@ inline std::optional<unsigned> find_selected_display_element(ModuleInfoView cons
 }
 
 // The display a patch's Idle Display entry refers to
-struct ResolvedSelectedDisplay {
+struct ResolvedIdleDisplay {
 	uint16_t module_id;
 	ElementCount::Indices indices;
 	float width_mm;
@@ -93,13 +91,13 @@ struct ResolvedSelectedDisplay {
 };
 
 // The patch's Idle Display, if it has one that matches a display of its module
-inline std::optional<ResolvedSelectedDisplay> resolve_selected_display(PatchData const &patch) {
-	auto ss = patch.find_selected_display();
+inline std::optional<ResolvedIdleDisplay> resolve_idle_display(PatchData const &patch) {
+	auto ss = patch.find_idle_display();
 	if (!ss || ss->module_id >= patch.module_slugs.size())
 		return std::nullopt;
 
 	auto info = ModuleFactory::getModuleInfo(patch.module_slugs[ss->module_id]);
-	auto i = find_selected_display_element(info, *ss);
+	auto i = find_idle_display_element(info, *ss);
 	if (!i)
 		return std::nullopt;
 
@@ -108,7 +106,7 @@ inline std::optional<ResolvedSelectedDisplay> resolve_selected_display(PatchData
 		name += " " + std::string{el_name};
 
 	auto display = fullscreen_display(info.elements[*i]);
-	return ResolvedSelectedDisplay{
+	return ResolvedIdleDisplay{
 		.module_id = ss->module_id,
 		.indices = info.indices[*i],
 		.width_mm = display->width_mm,
@@ -118,8 +116,8 @@ inline std::optional<ResolvedSelectedDisplay> resolve_selected_display(PatchData
 }
 
 // Light index of the patch's Idle Display, if it matches a display of its module
-inline std::optional<uint16_t> selected_display_light_idx(PatchData const &patch) {
-	if (auto resolved = resolve_selected_display(patch))
+inline std::optional<uint16_t> idle_display_light_idx(PatchData const &patch) {
+	if (auto resolved = resolve_idle_display(patch))
 		return resolved->indices.light_idx;
 	return std::nullopt;
 }
@@ -127,9 +125,9 @@ inline std::optional<uint16_t> selected_display_light_idx(PatchData const &patch
 // Decides when to check whether a playing patch's Idle Display can be found: once for each patch
 // and Idle Display entry, so changing the entry (e.g. sending the patch again from VCV Rack with a
 // different display) checks again, but an unchanged one isn't checked every frame
-class SelectedDisplayCheck {
+class IdleDisplayCheck {
 public:
-	bool needs_check(PatchLocHash loc_hash, std::optional<SelectedDisplay> const &entry) {
+	bool needs_check(PatchLocHash loc_hash, std::optional<IdleDisplay> const &entry) {
 		if (checked && checked_loc_hash == loc_hash && same_entry(checked_entry, entry))
 			return false;
 
@@ -145,7 +143,7 @@ public:
 	}
 
 private:
-	static bool same_entry(std::optional<SelectedDisplay> const &a, std::optional<SelectedDisplay> const &b) {
+	static bool same_entry(std::optional<IdleDisplay> const &a, std::optional<IdleDisplay> const &b) {
 		if (!a || !b)
 			return !a && !b;
 		return a->module_id == b->module_id && a->light_id == b->light_id && a->position_mm == b->position_mm;
@@ -153,7 +151,7 @@ private:
 
 	bool checked = false;
 	PatchLocHash checked_loc_hash{};
-	std::optional<SelectedDisplay> checked_entry{};
+	std::optional<IdleDisplay> checked_entry{};
 };
 
 } // namespace MetaModule

@@ -1,4 +1,4 @@
-#include "gui/helpers/selected_display.hh"
+#include "gui/helpers/idle_display.hh"
 #include "gui/pages/module_view/module_view.hh"
 #include "params/param_num_positions.hh"
 
@@ -110,7 +110,7 @@ void ModuleViewPage::handle_quick_assign() {
 				suppress_next_click = true;
 				if (!display_toggled_this_press) {
 					display_toggled_this_press = true;
-					if (is_selected_display(*current_element))
+					if (is_idle_display(*current_element))
 						deselect_display();
 					else
 						select_display(*current_element);
@@ -172,7 +172,7 @@ void ModuleViewPage::handle_encoder_back_removal() {
 
 		module_mods.put(RemoveJackMappings{.jack = module_jack, .type = ElementType::Output});
 
-	} else if (is_selected_display(*current_element)) {
+	} else if (is_idle_display(*current_element)) {
 		deselect_display();
 
 	} else

@@ -255,7 +255,7 @@ struct ModuleViewPage : PageBase {
 		}
 
 		// Refresh the list once the menu is closed, so it doesn't take focus from the menu
-		if (!action_menu.is_visible() && action_menu.take_selected_display_changed()) {
+		if (!action_menu.is_visible() && action_menu.take_idle_display_changed()) {
 			populate_roller();
 		}
 
@@ -604,8 +604,8 @@ private:
 	void poll_poly_cable_changes();
 	void update_graphic_throttle_setting();
 
-	// Defined in module_view/selected_display.cc
-	bool is_selected_display(DrawnElement const &drawn_element) const;
+	// Defined in module_view/idle_display.cc
+	bool is_idle_display(DrawnElement const &drawn_element) const;
 	void select_display(DrawnElement const &drawn_element);
 	void deselect_display();
 	void enter_choose_display();

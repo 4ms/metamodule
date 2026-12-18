@@ -1,7 +1,7 @@
 #pragma once
 #include "gui/elements/fullscreen_display.hh"
 #include "gui/helpers/lv_helpers.hh"
-#include "gui/helpers/selected_display.hh"
+#include "gui/helpers/idle_display.hh"
 
 namespace MetaModule
 {
@@ -29,7 +29,7 @@ public:
 	}
 
 	// `patch` must be the playing patch
-	void show(PatchData const &patch, ResolvedSelectedDisplay const &idle_display) {
+	void show(PatchData const &patch, ResolvedIdleDisplay const &idle_display) {
 		shown = idle_display;
 		display.show(patch,
 					 idle_display.module_id,
@@ -65,7 +65,7 @@ public:
 		return display.is_showing();
 	}
 
-	bool is_showing(ResolvedSelectedDisplay const &idle_display) const {
+	bool is_showing(ResolvedIdleDisplay const &idle_display) const {
 		return is_visible() && shown.module_id == idle_display.module_id &&
 			   shown.indices.light_idx == idle_display.indices.light_idx;
 	}
@@ -73,7 +73,7 @@ public:
 private:
 	lv_obj_t *cont;
 	FullscreenDisplay display;
-	ResolvedSelectedDisplay shown{};
+	ResolvedIdleDisplay shown{};
 	lv_obj_t *covered_screen = nullptr;
 };
 

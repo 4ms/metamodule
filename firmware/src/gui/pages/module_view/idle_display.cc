@@ -1,30 +1,30 @@
-#include "gui/helpers/selected_display.hh"
+#include "gui/helpers/idle_display.hh"
 #include "gui/pages/module_view/module_view.hh"
 #include <limits>
 
 namespace MetaModule
 {
 
-bool ModuleViewPage::is_selected_display(DrawnElement const &drawn_element) const {
+bool ModuleViewPage::is_idle_display(DrawnElement const &drawn_element) const {
 	if (!fullscreen_display(drawn_element.element))
 		return false;
 
-	auto ss = patch->find_selected_display();
+	auto ss = patch->find_idle_display();
 	if (!ss || ss->module_id != this_module_id)
 		return false;
 
 	// Resolve the entry, which may refer to the display by position
-	return selected_display_light_idx(*patch) == drawn_element.gui_element.idx.light_idx;
+	return idle_display_light_idx(*patch) == drawn_element.gui_element.idx.light_idx;
 }
 
 void ModuleViewPage::select_display(DrawnElement const &drawn_element) {
 	if (!fullscreen_display(drawn_element.element))
 		return;
 
-	patch->set_selected_display(this_module_id, drawn_element.gui_element.idx.light_idx);
+	patch->set_idle_display(this_module_id, drawn_element.gui_element.idx.light_idx);
 	patches.mark_view_patch_modified();
 
-	notify_queue.put({selected_display_message(*patch, this_module_id, drawn_element.element),
+	notify_queue.put({idle_display_message(*patch, this_module_id, drawn_element.element),
 					  Notification::Priority::Status,
 					  2000});
 
@@ -35,7 +35,7 @@ void ModuleViewPage::select_display(DrawnElement const &drawn_element) {
 }
 
 void ModuleViewPage::deselect_display() {
-	patch->clear_selected_display();
+	patch->clear_idle_display();
 	patches.mark_view_patch_modified();
 
 	notify_queue.put({"Idle Display removed", Notification::Priority::Status, 1500});

@@ -1,6 +1,6 @@
 #pragma once
 #include "gui/helpers/lv_helpers.hh"
-#include "gui/helpers/selected_display.hh"
+#include "gui/helpers/idle_display.hh"
 #include "gui/pages/load_balance_panel.hh"
 #include "gui/slsexport/meta5/ui.h"
 #include "gui/slsexport/ui_local.h"
@@ -357,7 +357,7 @@ private:
 	}
 
 	void update_idle_display_label() {
-		idle_display = patch ? resolve_selected_display(*patch) : std::nullopt;
+		idle_display = patch ? resolve_idle_display(*patch) : std::nullopt;
 
 		if (idle_display) {
 			// The star is yellow, as in the module view's list (Gui::yellow_text adds a space after it)
@@ -621,7 +621,7 @@ private:
 	lv_obj_t *idle_display_cont = nullptr;
 	lv_obj_t *idle_display_label = nullptr;
 	lv_font_t idle_display_font{};
-	std::optional<ResolvedSelectedDisplay> idle_display{};
+	std::optional<ResolvedIdleDisplay> idle_display{};
 
 	lv_obj_t *apply_settings_button = nullptr;
 	lv_obj_t *close_button = nullptr;

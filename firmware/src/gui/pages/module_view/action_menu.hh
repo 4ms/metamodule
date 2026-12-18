@@ -4,7 +4,7 @@
 #include "gui/gui_state.hh"
 #include "gui/helpers/lv_helpers.hh"
 #include "gui/helpers/module_name.hh"
-#include "gui/helpers/selected_display.hh"
+#include "gui/helpers/idle_display.hh"
 #include "gui/notify/queue.hh"
 #include "gui/pages/keyboard_entry.hh"
 #include "gui/pages/module_view/automap.hh"
@@ -259,8 +259,8 @@ public:
 	}
 
 	// The patch's Idle Display changed: the module view should refresh its list
-	bool take_selected_display_changed() {
-		return std::exchange(selected_display_changed, false);
+	bool take_idle_display_changed() {
+		return std::exchange(idle_display_changed, false);
 	}
 
 	void update() {
@@ -657,13 +657,13 @@ private:
 			PageArguments{.patch_loc_hash = page->patches.get_view_patch_loc_hash(), .module_id = this_id});
 	}
 
-	// Idle Display (stored in the patch as its selected display)
+	// Idle Display (stored in the patch as its Idle Display)
 
 	void update_select_display_button() {
 		auto *pd = patches.get_view_patch();
 		auto info = ModuleFactory::getModuleInfo(pd->module_slugs[module_idx]);
 		auto num_displays = count_fullscreen_displays(info);
-		auto ss = pd->find_selected_display();
+		auto ss = pd->find_idle_display();
 
 		const char *text = "";
 		if (ss && ss->module_id == module_idx) {
@@ -693,12 +693,12 @@ private:
 				auto info = ModuleFactory::getModuleInfo(pd->module_slugs[module_idx]);
 				for (auto i = 0u; i < info.elements.size() && i < info.indices.size(); i++) {
 					if (fullscreen_display(info.elements[i])) {
-						pd->set_selected_display(this_id, info.indices[i].light_idx);
+						pd->set_idle_display(this_id, info.indices[i].light_idx);
 						patches.mark_view_patch_modified();
-						notify_queue.put({selected_display_message(*pd, this_id, info.elements[i]),
+						notify_queue.put({idle_display_message(*pd, this_id, info.elements[i]),
 										  Notification::Priority::Status,
 										  2000});
-						selected_display_changed = true;
+						idle_display_changed = true;
 						break;
 					}
 				}
@@ -711,10 +711,10 @@ private:
 				break;
 
 			case SelectDisplayAction::Remove:
-				pd->clear_selected_display();
+				pd->clear_idle_display();
 				patches.mark_view_patch_modified();
 				notify_queue.put({"Idle Display removed", Notification::Priority::Status, 1500});
-				selected_display_changed = true;
+				idle_display_changed = true;
 				update_select_display_button();
 				break;
 
@@ -819,7 +819,7 @@ private:
 
 	enum class SelectDisplayAction { None, Set, Choose, Remove } select_display_action = SelectDisplayAction::None;
 	bool choose_display_requested = false;
-	bool selected_display_changed = false;
+	bool idle_display_changed = false;
 
 	enum class DeleteState { Idle, TryRequest, Requested } delete_state = DeleteState::Idle;
 };
