@@ -5,6 +5,7 @@
 #include "core_a7/mp1_uart_log.hh"
 #include "drivers/hsem.hh"
 #include "drivers/rcc.hh"
+#include "usb/device_cdc/console_commands.hh"
 #include <cstdio>
 
 namespace MetaModule
@@ -19,8 +20,10 @@ namespace MetaModule
 // back to feeding UART->TDR fifo directly.
 class UartConsoleDrain {
 public:
-	UartConsoleDrain(std::array<ConcurrentBuffer *, ConsoleBufferReader::NumBuffers> buffers)
-		: reader{buffers} {
+	UartConsoleDrain(std::array<ConcurrentBuffer *, ConsoleBufferReader::NumBuffers> buffers,
+					 DevDriveBlock &dev_drive_msgs)
+		: reader{buffers}
+		, commands{reader, dev_drive_msgs} {
 		Mp1UartLog::init();
 		init_dma();
 	}
@@ -43,6 +46,7 @@ public:
 		auto uart = Mp1UartLog::uart_regs();
 
 		poll_rx(uart);
+		commands.process(HAL_GetTick());
 
 		if (dma_running) {
 			const auto flags = DMA1->LISR;
@@ -105,13 +109,9 @@ private:
 		if (uart->ISR & USART_ISR_ORE)
 			uart->ICR = USART_ICR_ORECF;
 
-		while (uart->ISR & USART_ISR_RXNE_RXFNE) {
-			char c = uart->RDR;
-			if (c == 'c')
-				reader.set_color(true);
-			else if (c == 'm')
-				reader.set_color(false);
-		}
+		// Same commands as the USB console
+		while (uart->ISR & USART_ISR_RXNE_RXFNE)
+			commands.put(static_cast<uint8_t>(uart->RDR));
 	}
 
 	void init_dma() {
@@ -223,6 +223,7 @@ private:
 	static constexpr uint32_t MaxDmaStalls = 8; // consecutive, reset by any completed transfer
 
 	ConsoleBufferReader reader;
+	ConsoleCommands commands;
 	std::array<uint8_t, 256> bounce;
 	size_t tx_pos = 0;
 	size_t tx_len = 0;
