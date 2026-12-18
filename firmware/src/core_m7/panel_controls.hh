@@ -16,8 +16,7 @@
 namespace MetaModule
 {
 
-// prox's version of MP2's PanelControls (core_m33/panel_controls.hh), which is MP1's Controls (core_m4/controls.hh):
-// writes the controls into the param blocks that the A53s' audio stream reads (and passes on to the GUI).
+// Writes the controls into the param blocks that the A53s' audio stream reads (and passes on to the GUI).
 //
 // So far: USB MIDI to and from the patch (MP1's Controls::parse_midi()), the USB connection status, jack sense, and the
 // panel's encoders, buttons, gate ins and headphone amp (panel_inputs.hh). TODO: DIN MIDI, as MP2's.
@@ -64,8 +63,7 @@ private:
 
 	MidiHost *midi_host = nullptr;
 	UsbMidiDevice *midi_device = nullptr;
-	// USB interrupt (device) or main loop (host: only one is connected at a time) -> fill_param_block() (HSEM
-	// interrupt)
+	// USB interrupt (device) or main loop (host) -> fill_param_block() (HSEM interrupt)
 	LockFreeFifoSpsc<MidiMessage, 256> midi_usb_rx_buf;
 	Midi::MessageParser midi_parser;
 	EdgeStateDetector midi_usb_connected_raw;
