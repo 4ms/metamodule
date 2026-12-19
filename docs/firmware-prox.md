@@ -47,6 +47,18 @@ U-Boot's autoboot, loads `main.bin` into DDR over JTAG (about 30s), and runs it 
 `flashing/jflash-imx.py --load ums` loads it over p1's USB-C instead (U-Boot's `ums`, then `fatload`: about 15s).
 The console can stay open in a terminal: the script then only types at U-Boot, and the output shows there.
 
+With TRACE32 on J7 instead (its PowerView running, with its remote API on):
+
+```
+make flash-imx-t32
+```
+
+This does the same through TRACE32 (`flashing/flash-imx-t32.py`), without the console: it parks the M7, resets the
+board, waits for U-Boot to run its bootcmd, writes `main.bin` to DDR through the AHB access port (about 14s), checks
+its CRC (about 20s, or `--no-verify`), and starts it as U-Boot's `go` would. It relies on p1's bootcmd, which sets the
+ENET_TXC pad's mux to 5, to know U-Boot is at its prompt: with another bootcmd, stop at the prompt by hand and run the
+script with `--no-reset`.
+
 The console is UART2, on the adapter's J8 (set `IMX_CONSOLE` to it if it's not the only USB serial port). The M7's own
 UART (UART4) only has its startup line and fault reports.
 

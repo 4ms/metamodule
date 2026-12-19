@@ -389,3 +389,13 @@ add_custom_target(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   USES_TERMINAL
 )
+
+# make flash-imx-t32: the same, with TRACE32 (its PowerView running, with its remote API on) on the JTAG
+# (flashing/flash-imx-t32.py). Doesn't use the console.
+add_custom_target(
+  flash-imx-t32
+  DEPENDS main_a53.elf
+  COMMAND python3 flashing/flash-imx-t32.py ${CMAKE_BINARY_DIR}/main.bin
+  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+  USES_TERMINAL
+)
