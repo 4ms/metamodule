@@ -19,8 +19,7 @@ struct AuxCoreObjects {
 
 // Starts A53 core 1, which runs the GUI (see
 // aux_core.cc). Returns once it's ready for the audio to start: the GUI is up, the plugins set to
-// preload are loaded, and it's ready to play modules. Returns false if it didn't start. Calls idle() while it
-// waits.
-bool start_aux_core(AuxCoreObjects const &objects, void (*idle)() = nullptr);
+// preload are loaded, and it's ready to play modules. Returns false if it didn't start.
+bool start_aux_core(AuxCoreObjects const &objects);
 
 } // namespace MetaModule

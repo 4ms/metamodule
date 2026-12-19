@@ -208,7 +208,7 @@ void run_aux_core(AuxCoreObjects const &objects) {
 }
 } // namespace
 
-bool start_aux_core(AuxCoreObjects const &objects, void (*idle)()) {
+bool start_aux_core(AuxCoreObjects const &objects) {
 	if (!smp_enabled())
 		printf("A53 core 0: SMPEN is not set, the cores' caches are not coherent!\n");
 
@@ -220,8 +220,6 @@ bool start_aux_core(AuxCoreObjects const &objects, void (*idle)()) {
 	}
 
 	for (auto start = HAL_GetTick(); aux_state.load(std::memory_order_acquire) == AuxState::NotStarted;) {
-		if (idle)
-			idle();
 		if (HAL_GetTick() - start > 100) {
 			printf("A53 core 1: did not start!\n");
 			return false;
@@ -229,10 +227,8 @@ bool start_aux_core(AuxCoreObjects const &objects, void (*idle)()) {
 	}
 
 	// Preloading plugins can take a while
-	while (aux_state.load(std::memory_order_acquire) != AuxState::Ready) {
-		if (idle)
-			idle();
-	}
+	while (aux_state.load(std::memory_order_acquire) != AuxState::Ready)
+		;
 
 	return true;
 }
@@ -247,11 +243,10 @@ extern "C" void aux_main(uint64_t) {
 	if (mdrivlib::get_core_id() != 1)
 		run_audio_core();
 
-	// Core 0 sends it on to the UART (console_drain.hh)
+	// Our console output goes to our buffer, which the M7 sends on to the UART (core_m7/console_drain.hh)
 	if (A53Console::buffers_enabled())
 		UartLog::use_buffer(&StaticBuffers::console_buffers[1]);
 
-	// Core 0 is waiting for us to start, so it's not printing
 	printf("A53 core 1: started%s\n", smp_enabled() ? "" : ", but SMPEN is not set!");
 
 	aux_state.store(AuxState::Started, std::memory_order_release);

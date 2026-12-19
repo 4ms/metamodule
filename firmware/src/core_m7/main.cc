@@ -8,9 +8,9 @@
 // - storage: MP1's PatchStorage answers the A53s' FileStorageProxy requests (storage_messages.hh). Volumes: the SD
 //   card, and the NOR flash (on FlexSPI: prox/drivers/qspi_flash_driver.hh). And as MP1's M4, the modules' libc file
 //   access on the SD card and USB drive (fs/module_fs_message_handler.hh).
-// - console: as on MP1 and MP2, we write our console output to a buffer in shared memory. The A53s send it on to the
-//   main console (core_a53/console_drain.hh), since TF-A gives the M7 no access to it. Before that, and for faults,
-//   we use our own UART (console.hh). When a computer opens the USB console, it gets them all instead.
+// - console: as on MP1 and MP2, all cores write their console output to buffers in shared memory, and we send them on
+//   to the main console (UART2: console_drain.hh), or to the USB console when a computer opens it. Before that, and
+//   for faults, we use our own UART (console.hh).
 // - USB: as MP1 and MP2, on the USB OTG1. MP1's UsbManager (src/usb/usb_manager.hh) asks the FUSB302 (USB-C) which
 //   role to take. As a device: MIDI + console + the developer drive (usbd_conf.cc). As a host: MIDI devices and USB
 //   drives (usbh_conf.cc, on the controller's EHCI side). Takes the USB settings from the GUI, and publishes the
@@ -20,6 +20,7 @@
 
 #include "console.hh"
 #include "console/uart_log.hh"
+#include "console_drain.hh"
 #include "core_intercom/shared_i2c_lock.hh"
 #include "core_intercom/shared_index.hh"
 #include "core_intercom/shared_memory.hh"
@@ -73,13 +74,14 @@ int main() {
 	SharedMemoryS::ptrs.icc_modulefs_message_core1 = &index.module_fs_messages.get()[1];
 
 	//
-	// Console: our printf() goes into our console buffer, which the A53s send on to the main console (UART2, which
-	// we can't reach: see console.hh)
+	// Console: our printf() goes into our console buffer, and we send all cores' buffers on to the main console
+	// (UART2), once the A53s give it to us
 	//
 	auto *console_buffers = index.console_buffers.get();
 	std::array<ConcurrentBuffer *, NumConsoleBuffers> console_buffer_ptrs{
 		&console_buffers[0], &console_buffers[1], &console_buffers[2]};
 	UartLog::use_buffer(console_buffer_ptrs[2]);
+	static ConsoleDrain console_drain{console_buffer_ptrs};
 
 	//
 	// USB
@@ -109,6 +111,7 @@ int main() {
 	// Give the SD card time to mount, so the first patch scan includes it
 	for (auto start = HAL_GetTick(); HAL_GetTick() - start < 500;) {
 		sd.process();
+		console_drain.process();
 	}
 	printf("M7: SD card %s\n", sd.is_mounted() ? "mounted" : "not mounted");
 
@@ -131,6 +134,7 @@ int main() {
 	bool sd_was_mounted = sd.is_mounted();
 
 	while (true) {
+		console_drain.process();
 		sd.process();
 		storage.process();
 		module_fs_messages.process();

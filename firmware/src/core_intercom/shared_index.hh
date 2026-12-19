@@ -37,9 +37,9 @@ struct SharedIndex {
 	// [2]: modules' libc file access on the SD card and USB drive (not on MP2 yet)
 	InterCorePtr32<IntercoreModuleFS::IccMessage> module_fs_messages;
 
-	// prox: the USB console (M7) is sending the console buffers, not the UART drain (A53s): see console_routing.hh.
-	// (On MP2, the Copro does both.)
-	volatile uint32_t usb_console_active;
+	// prox: the A53s have given the M7 the console UART (in the RDC), so it sends the console buffers to it
+	// (core_m7/console_drain.hh). (On MP2, the Copro always has it.)
+	volatile uint32_t copro_has_console_uart;
 
 	// prox: the button LEDs' colors (R, G, B), GUI (A53s) -> M7, which sends them to the LED drivers. In the order of
 	// conf/led_driver_conf.hh's ButtonLeds: BUT1-8, KNOBSET, PLAY. (Not on MP2)

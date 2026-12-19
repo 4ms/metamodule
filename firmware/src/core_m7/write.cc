@@ -27,7 +27,7 @@ struct IrqGuard {
 MetaModule::ConsoleBufferWriter<IrqGuard> writer;
 } // namespace
 
-// printf() etc. output (pr_err(), pr_info(), ...): to our console buffer (which the A53s send on to the main console),
+// printf() etc. output (pr_err(), pr_info(), ...): to our console buffer (which console_drain.hh sends on),
 // or our own UART until there is one
 extern "C" int _write(int, char *ptr, int len) {
 	MetaModule::UartLog::write_stdout(ptr, len);
@@ -36,7 +36,7 @@ extern "C" int _write(int, char *ptr, int len) {
 
 // Also bypasses stdio (MP1's USB console uses this to echo keystrokes from the USB interrupt)
 void MetaModule::UartLog::write_stdout(const char *ptr, size_t len) {
-	// Never waits for room: the A53s might not be draining the buffers
+	// Never waits for room: we're the one that empties it
 	if (writer.attached())
 		writer.write(ptr, len, false);
 	else

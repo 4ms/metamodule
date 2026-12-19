@@ -9,7 +9,6 @@
 #include "calibrate/calibration_data.hh"
 #include "console.hh"
 #include "console/uart_log.hh"
-#include "console_drain.hh"
 #include "coreproc_plugin/async_thread_control.hh"
 #include "copro.hh"
 #include "git_version.h"
@@ -48,11 +47,9 @@ int main() {
 	if (!start_m7())
 		printf("M7 is not running: no patch storage!\n");
 
-	// Core 1's and the M7's console output (see console.hh)
-	static ConsoleDrain console_drain{
-		{&StaticBuffers::console_buffers[0], &StaticBuffers::console_buffers[1], &StaticBuffers::console_buffers[2]}};
-	// Our own output goes to the UART directly, except while the USB console is sending the buffers (console.cc)
-	UartLog::use_buffer(&StaticBuffers::console_buffers[0]);
+	// Our console output goes to our buffer, which the M7 sends on to the UART (see console.hh)
+	if (A53Console::buffers_enabled())
+		UartLog::use_buffer(&StaticBuffers::console_buffers[0]);
 
 	// Patch storage, on the M7
 	static FileStorageComm storage_comm{StaticBuffers::storage_message};
@@ -86,7 +83,7 @@ int main() {
 	// Core 1 runs the GUI. This returns once it's ready for the audio.
 	static AuxCoreObjects aux_objects{
 		patch_player, patch_playloader, file_storage, open_patches_manager, patch_mod_queue};
-	if (!start_aux_core(aux_objects, [] { console_drain.process(); }))
+	if (!start_aux_core(aux_objects))
 		printf("A53 core 1 is not running: no GUI!\n");
 
 	StaticBuffers::sync_params.clear();
@@ -100,8 +97,6 @@ int main() {
 
 	// Same as MP1's main loop (core_a7/main.cc)
 	while (true) {
-		console_drain.process();
-
 		// if (patch_playloader.is_playing()) {
 		// 	peak_load = std::max<unsigned>(peak_load, StaticBuffers::param_blocks[0].metaparams.audio_load);
 		// 	peak_load = std::max<unsigned>(peak_load, StaticBuffers::param_blocks[1].metaparams.audio_load);

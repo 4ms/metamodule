@@ -2,7 +2,6 @@
 #include "conf/console_uart_conf.hh"
 #include "conf/hsem_conf.hh"
 #include "console/console_buffer_writer.hh"
-#include "console/console_routing.hh"
 #include "console/uart_log.hh"
 #include "drivers/hsem.hh"
 #include "drivers/system_reg.hh"
@@ -123,14 +122,6 @@ void write(const char *str) {
 		putchar(*str++);
 }
 
-bool tx_full() {
-	return uart().UTS & UTS_TXFULL;
-}
-
-void put(char c) {
-	uart().UTXD = uint8_t(c);
-}
-
 namespace
 {
 bool use_buffers = false;
@@ -164,11 +155,8 @@ bool receive(uint8_t &c) {
 void MetaModule::UartLog::write_stdout(const char *ptr, size_t len) {
 	using namespace MetaModule::A53Console;
 	auto *writer = this_core_writer();
-	// Core 0 empties the buffers into the UART (console_drain.hh), so it writes to the UART directly, except while
-	// the USB console (on the M7) is emptying them instead
-	bool buffered = writer && writer->attached() &&
-					(mdrivlib::get_core_id() != 0 || MetaModule::ConsoleRouting::usb_console_active);
-	if (buffered)
+	// To our buffer, which the M7 empties (core_m7/console_drain.hh), once there is one
+	if (writer && writer->attached())
 		writer->write(ptr, len, true);
 	else
 		write_uart(ptr, len);

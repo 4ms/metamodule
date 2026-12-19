@@ -1,4 +1,5 @@
 #pragma once
+#include "conf/console_uart_conf.hh"
 #include "conf/hsem_conf.hh"
 #include "console.hh"
 #include "console/uart_log.hh"
@@ -64,6 +65,23 @@ inline void restore_rdc_permissions(const RdcPermissions &before) {
 	}
 }
 
+// The console UART: TF-A gives it to us only (in the RDC). Gives it to the M7 too, which sends the console buffers to it
+// (core_m7/console_drain.hh). We still read its RX, and write to it directly until then. Returns whether it took.
+inline bool share_console_uart_with_m7() {
+	constexpr uint32_t M7Access = RDC_PDAP_D1R_MASK | RDC_PDAP_D1W_MASK;
+	auto &pdap = RDC->PDAP[ConsoleUartRdcPeriph];
+	auto before = pdap;
+	pdap = before | M7Access;
+	auto now = pdap;
+	if ((now & M7Access) != M7Access) {
+		printf("M7: can't give it the console UART (UART2's RDC permissions: %08x, were %08x)\n",
+			   unsigned(now),
+			   unsigned(before));
+		return false;
+	}
+	return true;
+}
+
 // Loads the M7 firmware (embedded in ours) to its region in DDR and starts it, after setting up what it shares with
 // us. MP2's start_m33() (core_a35/copro.hh).
 inline bool start_m7() {
@@ -95,7 +113,7 @@ inline bool start_m7() {
 	index.usb_connection_status = &StaticBuffers::usb_connection_status;
 	index.console_buffers = StaticBuffers::console_buffers.data();
 	index.module_fs_messages = StaticBuffers::module_fs_messages.data();
-	index.usb_console_active = 0;
+	index.copro_has_console_uart = 0;
 	for (auto &led : index.button_leds) {
 		for (auto &c : led)
 			c = 0;
@@ -121,8 +139,13 @@ inline bool start_m7() {
 		return false;
 	}
 
-	// Core 1 and the M7 write to their console buffers, and core 0 sends them on to the UART (console_drain.hh)
-	A53Console::enable_buffers();
+	// Our cores write to their console buffers, as the M7 does, and the M7 sends them on to the UART. (After TF-A's
+	// RDC changes for the M7, which restore_rdc_permissions() put back.)
+	if (share_console_uart_with_m7()) {
+		index.copro_has_console_uart = 1;
+		A53Console::enable_buffers();
+	} else
+		printf("M7: its console output is lost; ours goes to the UART directly\n");
 	return true;
 }
 

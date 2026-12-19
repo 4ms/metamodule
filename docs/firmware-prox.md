@@ -54,8 +54,7 @@ UART (UART4) only has its startup line and fault reports.
 
 - **A53 core 0:** starts everything (CPU clock to 1.5 GHz, the M7), then plays the audio, as on MP1 and MP2:
   `src/audio/audio.cc` in the SDMA interrupt, on the jack board's codec (SAI3, `mdrivlib`'s i.MX8MN `SaiTdmPeriph`
-  and `CodecPCM3168`). It plays its share of the patch, and signals cores 2 and 3 to play theirs. Its main loop also
-  sends core 1's and the M7's console output to the UART.
+  and `CodecPCM3168`). It plays its share of the patch, and signals cores 2 and 3 to play theirs.
 - **A53 core 1:** the GUI (MP2's `Ui` and `LvglDisplay`, so MP1's pages). Unlike MP1 and MP2, it doesn't play
   modules: once a block, the audio signals it (an SGI) only to read the patch's text displays and MIDI feedback
   params for the GUI (`src/core_a53/gui_elements_reader.hh`). Plugins load as on MP2. It can be navigated from the
@@ -90,7 +89,7 @@ UART (UART4) only has its startup line and fault reports.
     classes and device manager, on the ST USB Device Library, as MP2's M33. The low level is mdrivlib's driver for the
     i.MX8MN's controller (a ChipIdea core), which has the API of ST's HAL PCD (`target/imx8mn/drivers/usb_pcd.h`), so
     `src/core_m7/usbd_conf.cc` is MP2's with a few changes. While a computer has the USB device configured, it gets the
-    console instead of the UART (the A53s and the M7 share that flag: `console/console_routing.hh`).
+    console instead of the UART (`console/console_routing.hh`).
   - As a host (a device is attached, and we source VBUS through USB_5V_ENABLE): USB MIDI devices and USB drives, as
     MP1: MP1's `UsbHostManager` (prox's version: `src/core_m7/usb/usb_host_manager.hh`) and class drivers, on the ST
     USB Host Library. The low level is mdrivlib's EHCI driver, which has the API of ST's HAL HCD
@@ -190,8 +189,9 @@ Found on the i.MX8MN SOM, all with NXP's boot image:
 - **The M7's write-back cache:** dirty lines written back to DDR never arrive. Memory still held what was there
   before, even after `SCB_CleanDCache()`. Its own memory is mapped write-through instead
   (`src/core_m7/system_init.cc`). NXP's own M7 examples don't cache DDR at all.
-- **UART2** (the console) is the A53s' only (TF-A's RDC setup): the M7 can't write to it, so the A53s send its
-  console buffer on. UART4 is the M7's.
+- **UART2** (the console) is the A53s' only (TF-A's RDC setup). Once the M7 runs, the A53s give it to the M7 too
+  (`src/core_a53/copro.hh`), which sends all cores' console buffers to it, as MP1's M4 and MP2's M33 do. UART4 is the
+  M7's.
 - **Clock gates** (CCM_CCGRn) have a setting per RDC domain, and a write only changes the writer's own: the A53s are
   domain 0, the M7 (and the debugger's M7 port) domain 1. The USB controller's gate is off after boot, and an access to
   it then never completes: it hangs whatever made it (the debugger's AHB port did, until the gate went on).
