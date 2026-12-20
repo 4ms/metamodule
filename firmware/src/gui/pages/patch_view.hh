@@ -797,7 +797,8 @@ private:
 
 		if (settings.patch_view.float_loadmeter) {
 			lv_obj_set_parent(load_meter, lv_layer_sys());
-			lv_obj_move_foreground(ui_OverloadMsgLabel);
+			// Keep it under everything else on this layer (e.g. Idle Display, blank screensaver)
+			lv_obj_move_background(load_meter);
 			lv_obj_set_style_bg_opa(load_meter, LV_OPA_80, 0);
 			lv_obj_set_x(load_meter, -4);
 			lv_obj_set_y(load_meter, 4);
