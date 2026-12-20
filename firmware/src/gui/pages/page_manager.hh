@@ -219,7 +219,12 @@ public:
 			gui_state.file_browser_visible.register_state(true);
 
 		} else if (missing_plugins.is_active()) {
+			bool was_visible = missing_plugins.is_visible();
 			missing_plugins.process();
+
+			// The popup is drawn on top of the screensaver, and would stay there until it's answered
+			if (missing_plugins.is_visible() && !was_visible)
+				screensaver.wake();
 
 		} else {
 			gui_state.file_browser_visible.register_state(false);
