@@ -98,15 +98,67 @@ TEST_CASE("IdleDisplayCheck checks once per patch and Idle Display entry") {
 	CHECK_FALSE(check.needs_check(patch_b, by_light));
 }
 
-TEST_CASE("idle_display_message") {
+namespace
+{
+
+// Registers a module with the displays above and these custom names, and returns a patch with it as module 1
+PatchData patch_with_module(std::string slug, std::vector<ElementName> names) {
+	ModuleFactory::registerModuleType("IdleTest", slug, [] { return std::unique_ptr<CoreProcessor>{}; }, info(), "");
+	ModuleFactory::setElementNames("IdleTest", slug, std::move(names));
+
 	PatchData pd;
 	pd.module_slugs.push_back("4msCompany:HubMedium");
-	pd.module_slugs.push_back("4msCompany:Test");
+	pd.module_slugs.push_back(("IdleTest:" + slug).c_str());
 	pd.set_module_alias(1, "My Module");
+	return pd;
+}
 
-	CHECK(idle_display_message(pd, 1, elements[0]) == "Idle Display: 'Display 0' on My Module");
+std::string full_name(PatchData const &pd) {
+	auto resolved = resolve_idle_display(pd);
+	REQUIRE(resolved);
+	return idle_display_full_name(pd, *resolved);
+}
 
-	// Only the first line of a multi-line name
-	CHECK(idle_display_message(pd, 1, display("Wave\nform", 0, 0, 10, 10)) == "Idle Display: 'Wave' on My Module");
-	CHECK(idle_display_message(pd, 1, display("", 0, 0, 10, 10)) == "Idle Display: My Module");
+} // namespace
+
+TEST_CASE("Idle Display names without custom names") {
+	auto pd = patch_with_module("Plain", {});
+	CHECK(idle_display_message(pd) == "Idle Display: None");
+
+	pd.set_idle_display(1, 1026);
+	CHECK(idle_display_message(pd) == "Idle Display: 'Display 1' on My Module");
+	CHECK(full_name(pd) == "My Module Display 1");
+}
+
+TEST_CASE("Idle Display names use the custom names from plugin-mm.json") {
+	auto pd = patch_with_module("Custom",
+								{
+									{ElementRef::parse("Display 0"), "Readout"},
+									{ElementRef::parse("light:1026"), "Scope"},
+									{ElementRef::parse("Display 1"), "Ignored: named already"},
+								});
+
+	pd.set_idle_display(1, 1024);
+	CHECK(idle_display_message(pd) == "Idle Display: 'Readout' on My Module");
+	CHECK(full_name(pd) == "My Module Readout");
+
+	pd.set_idle_display(1, 1026);
+	CHECK(idle_display_message(pd) == "Idle Display: 'Scope' on My Module");
+	CHECK(full_name(pd) == "My Module Scope");
+}
+
+TEST_CASE("Idle Display names use only the first line of a multi-line name") {
+	static const std::array<Element, 1> multiline{display("Wave\nform", 0, 0, 10, 10)};
+	static const std::array<ElementCount::Indices, 1> multiline_indices{light(1024)};
+	ModuleFactory::registerModuleType("IdleTest",
+									  "Multiline",
+									  [] { return std::unique_ptr<CoreProcessor>{}; },
+									  {.width_hp = 10, .elements = multiline, .indices = multiline_indices},
+									  "");
+	PatchData pd;
+	pd.module_slugs.push_back("4msCompany:HubMedium");
+	pd.module_slugs.push_back("IdleTest:Multiline");
+	pd.set_module_alias(1, "My Module");
+	pd.set_idle_display(1, 1024);
+	CHECK(idle_display_message(pd) == "Idle Display: 'Wave' on My Module");
 }

@@ -695,7 +695,7 @@ private:
 					if (fullscreen_display(info.elements[i])) {
 						pd->set_idle_display(this_id, info.indices[i].light_idx);
 						patches.mark_view_patch_modified();
-						notify_queue.put({idle_display_message(*pd, this_id, info.elements[i]),
+						notify_queue.put({idle_display_message(*pd),
 										  Notification::Priority::Status,
 										  2000});
 						idle_display_changed = true;

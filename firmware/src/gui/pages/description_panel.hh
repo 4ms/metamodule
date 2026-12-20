@@ -361,7 +361,8 @@ private:
 
 		if (idle_display) {
 			// The star is yellow, as in the module view's list (Gui::yellow_text adds a space after it)
-			auto text = "Idle Display ^d7ff6a \u2605" LV_TXT_COLOR_CMD ": " + idle_display->name;
+			auto text = "Idle Display ^d7ff6a \u2605" LV_TXT_COLOR_CMD ": " +
+						idle_display_full_name(*patch, *idle_display);
 			lv_label_set_text(idle_display_label, text.c_str());
 			lv_obj_clear_state(idle_display_cont, LV_STATE_DISABLED);
 		} else {

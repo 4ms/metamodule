@@ -24,7 +24,7 @@ void ModuleViewPage::select_display(DrawnElement const &drawn_element) {
 	patch->set_idle_display(this_module_id, drawn_element.gui_element.idx.light_idx);
 	patches.mark_view_patch_modified();
 
-	notify_queue.put({idle_display_message(*patch, this_module_id, drawn_element.element),
+	notify_queue.put({idle_display_message(*patch),
 					  Notification::Priority::Status,
 					  2000});
 

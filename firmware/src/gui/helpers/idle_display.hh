@@ -2,6 +2,7 @@
 #include "CoreModules/elements/elements.hh"
 #include "CoreModules/moduleFactory.hh"
 #include "gui/helpers/module_name.hh"
+#include "gui/pages/module_view/element_layout.hh"
 #include "patch_file/patch_location.hh"
 #include "patch/patch_data.hh"
 #include <algorithm>
@@ -29,22 +30,6 @@ inline unsigned count_fullscreen_displays(ModuleInfoView const &info) {
 			count++;
 	}
 	return count;
-}
-
-// First line of a display's name
-inline std::string_view display_name(Element const &el) {
-	using namespace std::literals;
-	auto name = base_element(el).short_name;
-	return name.substr(0, name.find_first_of("\n\0"sv));
-}
-
-inline std::string idle_display_message(PatchData const &pd, uint16_t module_id, Element const &el) {
-	auto name = display_name(el);
-
-	std::string msg = "Idle Display: ";
-	if (name.size())
-		msg += "'" + std::string{name} + "' on ";
-	return msg + module_display_name(pd, module_id);
 }
 
 // Index in info.elements of the display an Idle Display entry refers to, or nullopt if there's
@@ -84,10 +69,10 @@ inline std::optional<unsigned> find_idle_display_element(ModuleInfoView const &i
 // The display a patch's Idle Display entry refers to
 struct ResolvedIdleDisplay {
 	uint16_t module_id;
+	unsigned element_idx; // in the module's elements
 	ElementCount::Indices indices;
 	float width_mm;
 	float height_mm;
-	std::string name; // e.g. "Djembe Waveform": the module's name and the display's
 };
 
 // The patch's Idle Display, if it has one that matches a display of its module
@@ -101,18 +86,41 @@ inline std::optional<ResolvedIdleDisplay> resolve_idle_display(PatchData const &
 	if (!i)
 		return std::nullopt;
 
-	auto name = module_display_name(patch, ss->module_id);
-	if (auto el_name = display_name(info.elements[*i]); el_name.size())
-		name += " " + std::string{el_name};
-
 	auto display = fullscreen_display(info.elements[*i]);
 	return ResolvedIdleDisplay{
 		.module_id = ss->module_id,
+		.element_idx = *i,
 		.indices = info.indices[*i],
 		.width_mm = display->width_mm,
 		.height_mm = display->height_mm,
-		.name = name,
 	};
+}
+
+// The display's name as the module view lists it: its custom name if it has one, or else the
+// first line of its own name
+inline std::string display_name(PatchData const &patch, ResolvedIdleDisplay const &display) {
+	using namespace std::literals;
+
+	auto slug = patch.module_slugs[display.module_id];
+	if (auto name = custom_element_name(slug, display.element_idx); name.size())
+		return std::string{name};
+
+	auto name = base_element(ModuleFactory::getModuleInfo(slug).elements[display.element_idx]).short_name;
+	return std::string{name.substr(0, name.find_first_of("\n\0"sv))};
+}
+
+// e.g. "Djembe Waveform": the module's name and the display's
+inline std::string idle_display_full_name(PatchData const &patch, ResolvedIdleDisplay const &display) {
+	return module_display_name(patch, display.module_id) + " " + display_name(patch, display);
+}
+
+// Notification for when the patch's Idle Display is set
+inline std::string idle_display_message(PatchData const &patch) {
+	auto display = resolve_idle_display(patch);
+	if (!display)
+		return "Idle Display: None";
+
+	return "Idle Display: '" + display_name(patch, *display) + "' on " + module_display_name(patch, display->module_id);
 }
 
 // Light index of the patch's Idle Display, if it matches a display of its module
