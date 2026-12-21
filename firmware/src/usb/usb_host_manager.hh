@@ -217,7 +217,7 @@ public:
 		hhcd.Instance = USB_OTG_HS;
 		hhcd.Init.Host_channels = 16;
 		hhcd.Init.speed = HCD_SPEED_HIGH;
-		hhcd.Init.dma_enable = DISABLE;
+		hhcd.Init.dma_enable = USBH_OTG_DMA;
 		hhcd.Init.phy_itface = USB_OTG_HS_EMBEDDED_PHY;
 		hhcd.Init.Sof_enable = DISABLE;
 		hhcd.Init.battery_charging_enable = ENABLE;

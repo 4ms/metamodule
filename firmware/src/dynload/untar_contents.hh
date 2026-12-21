@@ -132,12 +132,13 @@ private:
 					"Error: no plugin .so file found. Plugin is >20MB or corrupted."};
 		}
 
-		auto vers_pos = plugin_vers_filename.find_last_of("/SDK-");
+		constexpr std::string_view vers_prefix = "/SDK-";
+		auto vers_pos = plugin_vers_filename.rfind(vers_prefix);
 		if (plugin_vers_filename.length() == 0 || vers_pos == std::string::npos) {
 			return {PluginFileLoaderState::InvalidPlugin, "Warning: Plugin missing version file."};
 		}
 
-		auto plugin_vers = plugin_vers_filename.substr(vers_pos + 1);
+		auto plugin_vers = plugin_vers_filename.substr(vers_pos + vers_prefix.size());
 
 		auto fw_version = sdk_version();
 

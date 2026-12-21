@@ -36,8 +36,8 @@ private:
 
 	std::vector<uint8_t> rx_buffer{}; // force to be on heap
 
-	// Holds the chunk currently being sent; must stay stable until CDC_TransmitCplt
-	std::array<uint8_t, 512> tx_bounce{};
+	// Holds the chunk currently being sent; must stay stable until CDC_TransmitCplt (word-aligned for the OTG DMA)
+	alignas(4) std::array<uint8_t, 512> tx_bounce{};
 	size_t tx_pending = 0;
 
 	bool is_transmitting = false;

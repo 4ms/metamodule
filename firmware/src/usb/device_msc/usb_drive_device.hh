@@ -27,6 +27,7 @@ private:
 	static int8_t get_max_lun();
 	static int8_t eject(uint8_t lun);
 	static int8_t medium_changed(uint8_t lun);
+	static uint8_t *direct_buffer(uint8_t lun, uint32_t blk_addr, uint32_t blk_len, uint8_t is_write);
 
 	static inline DevDriveBlock *_block = nullptr;
 

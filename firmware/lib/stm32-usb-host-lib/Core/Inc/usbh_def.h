@@ -435,8 +435,10 @@ typedef struct
 /* Attached device structure */
 typedef struct
 {
-  uint8_t                           CfgDesc_Raw[USBH_MAX_SIZE_CONFIGURATION];
-  uint8_t                           Data[USBH_MAX_DATA_BUFFER];
+  /* MetaModule: control transfers read descriptors straight into these. With the
+     OTG core in DMA mode, a buffer must be word-aligned. */
+  uint8_t                           CfgDesc_Raw[USBH_MAX_SIZE_CONFIGURATION] __attribute__((aligned(4)));
+  uint8_t                           Data[USBH_MAX_DATA_BUFFER] __attribute__((aligned(4)));
   uint8_t                           address;
   uint8_t                           speed;
   uint8_t                           EnumCnt;

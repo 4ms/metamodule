@@ -66,8 +66,8 @@ def ReadKeepList(path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser("Dump symbols that plugins might need")
-    parser.add_argument("--objdir", required=True, action="append", help="Directory with .obj files with the symbols we want to make available to plugins")
-    parser.add_argument("--objfile", required=False, action="append", help="Object file (.obj or .o) with the symbols we want to make available to plugins")
+    parser.add_argument("--objdir", required=False, action="append", default=[], help="Directory with .obj files with the symbols we want to make available to plugins. Every .obj under it is scanned, including ones left over from other branches: prefer --objfile")
+    parser.add_argument("--objfile", required=False, action="extend", nargs="+", default=[], help="Object files (.obj or .o) with the symbols we want to make available to plugins")
     parser.add_argument("--keep-list", dest="keep_list", required=False, help="File listing C++ names to keep in the API (see flashing/api-keep-list.txt)")
     parser.add_argument("--elf", required=False, help="Fully linked main.elf: used to expand keep-list names and to verify every exported symbol really exists")
     parser.add_argument("--text-out", dest="text", help="file to output names of symbols")
@@ -79,6 +79,11 @@ if __name__ == "__main__":
         logging.basicConfig(level=logging.DEBUG, format='%(message)s')
     else:
         logging.basicConfig(level=logging.INFO, format='%(message)s')
+
+    # Empty names come from generator expressions in the build that expand to nothing
+    args.objfile = [f for f in args.objfile if f]
+    if not args.objfile and not args.objdir:
+        parser.error("give at least one --objfile or --objdir")
 
     needed_syms = []
 

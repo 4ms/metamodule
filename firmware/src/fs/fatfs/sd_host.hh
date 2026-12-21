@@ -14,6 +14,7 @@ public:
 	}
 
 	void process() {
+		sdcard_ops_.poll_async();
 
 		if (HAL_GetTick() - last_poll_tm_ > 200) {
 			last_poll_tm_ = HAL_GetTick();
@@ -45,6 +46,10 @@ public:
 
 	FatFileIO &get_fileio() {
 		return sd_;
+	}
+
+	SDCardOps<SDCardConf> &get_ops() {
+		return sdcard_ops_;
 	}
 
 	bool is_mounted() {
