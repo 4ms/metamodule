@@ -1,6 +1,7 @@
 #include "wifi_interface.hh"
 
 #include <all_generated.h>
+#include <array>
 #include <flatbuffers/flatbuffers.h>
 
 #include "BufferedUSART2.h"
@@ -111,15 +112,36 @@ void handle_client_channel(uint8_t, std::span<uint8_t>);
 void sendFrame(uint8_t channel, std::span<uint8_t> payload) {
 	uint16_t payloadLength = payload.size() + 1;
 
-	framer.sendStart(BufferedUSART2::transmit);
-	framer.sendPayload(uint8_t(payloadLength & 0xFF), BufferedUSART2::transmit);
-	framer.sendPayload(uint8_t((payloadLength & 0xFF00) >> 8), BufferedUSART2::transmit);
-	framer.sendPayload(channel, BufferedUSART2::transmit);
+	// Frame into a small buffer on the stack and queue it in pieces: the TX
+	// buffer is in DDR, where writing it a byte at a time is slow. A local copy
+	// of the framer keeps its configuration out of DDR too: it is read for every
+	// byte, and the compiler can't keep it in registers across the writes to chunk
+	auto local_framer = framer;
+	std::array<uint8_t, 256> chunk;
+	std::size_t chunk_len = 0;
+	auto flush = [&] {
+		BufferedUSART2::transmit(std::span<const uint8_t>{chunk.data(), chunk_len});
+		chunk_len = 0;
+	};
+	auto put = [&](uint8_t byte) {
+		chunk[chunk_len++] = byte;
+		if (chunk_len == chunk.size())
+			flush();
+	};
+
+	local_framer.sendStart(put);
+	local_framer.sendPayload(uint8_t(payloadLength & 0xFF), put);
+	local_framer.sendPayload(uint8_t((payloadLength & 0xFF00) >> 8), put);
+	local_framer.sendPayload(channel, put);
 
 	for (auto p : payload) {
-		framer.sendPayload(p, BufferedUSART2::transmit);
+		local_framer.sendPayload(p, put);
 	}
-	framer.sendStop(BufferedUSART2::transmit);
+	local_framer.sendStop(put);
+	flush();
+
+	// Start sending now instead of at the next run()
+	BufferedUSART2::process_tx();
 }
 
 void receiveFrame(std::span<uint8_t> fullFrame) {
@@ -186,6 +208,7 @@ void stop() {
 }
 
 void run() {
+	BufferedUSART2::process_tx();
 
 	if (BufferedUSART2::detectedOverrunSinceLastCall()) {
 		pr_warn("UART5: RX overrun\n");
