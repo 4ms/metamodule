@@ -71,6 +71,9 @@ struct FullscreenGraphicPage : PageBase {
 		dyn_drawer->add_display(args.element_indices->light_idx, width_mm, height_mm, canvas);
 
 		dynamic_elements_prepared = false;
+
+		// Draw on the first update(), regardless of the throttle amount
+		draw_throttle_ctr = settings.module_view.graphic_screen_throttle;
 	}
 
 	void update() final {
@@ -78,7 +81,9 @@ struct FullscreenGraphicPage : PageBase {
 			page_list.request_last_page();
 		}
 
-		if (dyn_drawer) {
+		// Note: show_graphic_screens is ignored, since the user explicitly opened this display
+		if (dyn_drawer && ++draw_throttle_ctr >= settings.module_view.graphic_screen_throttle) {
+			draw_throttle_ctr = 0;
 			prepare_dynamic_elements();
 			dyn_drawer->draw();
 		}
@@ -140,6 +145,7 @@ private:
 	std::unique_ptr<DynamicDisplayDrawer> dyn_drawer{};
 
 	bool dynamic_elements_prepared = false;
+	unsigned draw_throttle_ctr = 0;
 };
 
 } // namespace MetaModule
