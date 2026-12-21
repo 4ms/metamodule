@@ -2,6 +2,7 @@
 #include "console/console_buffer_reader.hh"
 #include "console/uart_log.hh"
 #include "usb/dev_drive_block.hh"
+#include "usb/device_cdc/console_args.hh"
 #include "util/static_string.hh"
 #include <atomic>
 #include <cstdio>
@@ -25,9 +26,13 @@ namespace MetaModule
 //     - print the prompt
 class ConsoleCommands {
 public:
-	ConsoleCommands(ConsoleBufferReader &reader, DevDriveBlock &dev_drive_msgs)
+	// The developer drive is only there with the USB console
+	enum class Console { Usb, Uart };
+
+	ConsoleCommands(ConsoleBufferReader &reader, DevDriveBlock &dev_drive_msgs, Console console)
 		: reader_{reader}
-		, message_block{dev_drive_msgs} {
+		, message_block{dev_drive_msgs}
+		, has_dev_drive{console == Console::Usb} {
 	}
 
 	// Feed received console bytes, echoing them back. Queues a command if found.
@@ -155,15 +160,10 @@ private:
 	}
 
 	// Runs the command. If it was sent to the A7, returns the count to wait for.
-	std::optional<uint32_t> dispatch(std::string_view cmd) {
-		// The first word is the command, the rest is its argument
-		std::string_view arg;
-		if (auto space = cmd.find(' '); space != std::string_view::npos) {
-			arg = cmd.substr(space + 1);
-			cmd = cmd.substr(0, space);
-			while (arg.starts_with(' '))
-				arg.remove_prefix(1);
-		}
+	std::optional<uint32_t> dispatch(std::string_view line) {
+		// The first word is the command, the rest are its arguments
+		const auto args = ConsoleArgs::split(line);
+		const auto cmd = args.v[0];
 
 		// Case-insensitive compare against a literal
 		auto is = [cmd](std::string_view name) {
@@ -177,7 +177,14 @@ private:
 			return true;
 		};
 
-		if (is("INSTALL") || is("SCAN"))
+		const bool dev_drive_cmd = is("INSTALL") || is("SCAN") || is("EJECT") || is("MOUNT") || is("STATUS");
+		if (dev_drive_cmd && !has_dev_drive)
+			printf("Dev Drive commands only available on the USB console\n");
+
+		else if (args.unterminated_quote)
+			printf("Missing closing quote\n");
+
+		else if (is("INSTALL") || is("SCAN"))
 			return send(DevDriveCommand::Install);
 
 		else if (is("EJECT"))
@@ -190,9 +197,10 @@ private:
 			return send(DevDriveCommand::Status);
 
 		else if (is("LOAD")) {
-			if (arg.size())
-				return message_block.send_command(DevDriveCommand::LoadPatch, arg);
-			printf("Usage: load <volume:/path>, e.g. load sdc:/MyPatch.yml\n");
+			if (args.count == 2 && args.v[1].size())
+				return message_block.send_command(DevDriveCommand::LoadPatch, args.v[1]);
+			printf("Usage: load <volume:/path>, e.g. load sdc:/MyPatch.yml\n"
+				   "Put a path with spaces in quotes: load \"sdc:/My Patch.yml\"\n");
 		}
 
 		else if (is("COL"))
@@ -202,7 +210,7 @@ private:
 			reader_.set_color(false);
 
 		else if (is("HELP") || is("?"))
-			print_help();
+			print_help(has_dev_drive);
 
 		else if (cmd.size() > 0)
 			printf("Unknown command '%.*s'. Type help or ? for a list.\n", (int)cmd.size(), cmd.data());
@@ -214,20 +222,21 @@ private:
 		return message_block.send_command(cmd);
 	}
 
-	static void print_help() {
+	static void print_help(bool with_dev_drive) {
 		printf("Commands:\n"
 			   "  load     open a patch file and play it,\n"
-			   "           e.g. load sdc:/MyPatch.yml\n"
-			   "  install  install any .mmplugin files on the developer drive,\n"
-			   "           play a .yml patch file if there is one, then give\n"
-			   "           the drive back to the host computer\n"
-			   "  eject    remove the drive from the host computer\n"
-			   "  mount    give the drive back to the host computer\n"
-			   "  status   report the developer drive state\n"
+			   "           e.g. load sdc:/MyPatch.yml, quote paths with spaces\n"
 			   "  col      console color on\n"
-			   "  mono     console color off (default)\n"
-			   "\n"
-			   "From your OS, unmount the volume on the host before install\n");
+			   "  mono     console color off (default)\n");
+		if (with_dev_drive)
+			printf("  install  install any .mmplugin files on the developer drive,\n"
+				   "           play a .yml patch file if there is one, then give\n"
+				   "           the drive back to the host computer\n"
+				   "  eject    remove the drive from the host computer\n"
+				   "  mount    give the drive back to the host computer\n"
+				   "  status   report the developer drive state\n"
+				   "\n"
+				   "From your OS, unmount the volume on the host before install\n");
 	}
 
 	// Bypass stdio: its buffer isn't safe to use from the USB ISR on every keystroke
@@ -251,6 +260,7 @@ private:
 	static constexpr uint32_t OutputTimeout = 500;
 
 	DevDriveBlock &message_block;
+	const bool has_dev_drive;
 
 	enum class Esc { None, Start, Csi, Ss3 };
 	Esc esc_ = Esc::None;

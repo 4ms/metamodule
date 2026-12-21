@@ -20,7 +20,7 @@ UsbSerialDevice::UsbSerialDevice(USBD_HandleTypeDef *pDevice,
 								 MetaModule::DevDriveBlock &dev_drive_msgs)
 	: pdev{pDevice}
 	, reader{buffers}
-	, commands{reader, dev_drive_msgs} {
+	, commands{reader, dev_drive_msgs, MetaModule::ConsoleCommands::Console::Usb} {
 	// The class arms this endpoint for a full max-size packet (512)
 	rx_buffer.resize(CDC_DATA_HS_OUT_PACKET_SIZE);
 	_instance = this;
