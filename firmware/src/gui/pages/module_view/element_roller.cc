@@ -45,7 +45,7 @@ void ModuleViewPage::populate_element_objects() {
 	size_t num_elements = moduleinfo.elements.size();
 	element_highlights.reserve(num_elements);
 
-	for (auto drawn_element : drawn_elements) {
+	for (auto const &drawn_element : drawn_elements) {
 		watch_element(drawn_element);
 		add_element_highlight(drawn_element);
 	}

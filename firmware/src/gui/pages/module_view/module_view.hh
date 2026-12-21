@@ -303,7 +303,10 @@ struct ModuleViewPage : PageBase {
 		}
 
 		// Handle patch modification requests
-		if (handle_patch_mods()) {
+		bool patch_modified = handle_patch_mods();
+
+		// Redraw if the patch was modified, or if loading a patch re-populated modules' elements
+		if (patch_modified || drawn_elements_revision != ModuleFactory::getElementsRevision()) {
 			redraw_module();
 			mapping_pane.refresh();
 
@@ -586,6 +589,7 @@ private:
 
 	std::vector<lv_obj_t *> element_highlights;
 	std::vector<DrawnElement> drawn_elements;
+	unsigned drawn_elements_revision = 0;
 
 	// Drawn element indices, ordered back to front: used to keep the stacking order of
 	// overlapping controls (e.g. concentric knobs) when the module is re-drawn

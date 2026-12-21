@@ -128,6 +128,9 @@ struct PatchViewPage : PageBase {
 			needs_refresh = true;
 		}
 
+		if (drawn_elements_revision != ModuleFactory::getElementsRevision())
+			needs_refresh = true;
+
 		if (!needs_refresh) {
 			is_ready = true;
 			watch_modules();
@@ -241,6 +244,7 @@ struct PatchViewPage : PageBase {
 
 	void redraw_patch() {
 		drawn_rack_layout = rack_layout();
+		drawn_elements_revision = ModuleFactory::getElementsRevision();
 
 		// The canvases are about to be re-created
 		rearranging.reset();
@@ -579,6 +583,11 @@ struct PatchViewPage : PageBase {
 			return;
 		}
 
+		// Playing a patch can re-populate the elements of the modules in it
+		if (is_ready && drawn_elements_revision != ModuleFactory::getElementsRevision()) {
+			redraw_outdated_elements();
+		}
+
 		if (gui_state.rearrange_request && is_ready) {
 			auto carry_id = gui_state.rearrange_request->carry_module_id;
 			gui_state.rearrange_request.reset();
@@ -879,6 +888,26 @@ private:
 
 		prepare_dynamic_elements();
 		draw_dynamic_elements();
+	}
+
+	// Redraw everything, keeping the current focus
+	void redraw_outdated_elements() {
+		auto focused = lv_group_get_focused(group);
+		bool is_module_focused = std::ranges::find(module_canvases, focused) != module_canvases.end();
+
+		args.module_id = std::nullopt;
+		if (is_module_focused) {
+			if (auto user_data = lv_obj_get_user_data(focused))
+				args.module_id = *(static_cast<uint32_t *>(user_data));
+		}
+
+		// dyn_draws point into the module canvases that redraw_patch() is about to delete
+		dyn_draws.clear();
+		dynamic_elements_prepared = false;
+		redraw_patch();
+
+		if (focused && !is_module_focused)
+			lv_group_focus_obj(focused);
 	}
 
 	void update_map_ring_style() {
@@ -1444,6 +1473,7 @@ private:
 	std::vector<lv_obj_t *> module_canvases;
 	std::vector<uint32_t> module_ids;
 	std::vector<DrawnElement> drawn_elements;
+	unsigned drawn_elements_revision = 0;
 	bool is_patch_playloaded = false; //loaded into the player: might be paused or playing
 	bool is_ready = false;
 

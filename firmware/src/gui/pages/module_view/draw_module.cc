@@ -78,6 +78,10 @@ void ModuleViewPage::redraw_module() {
 
 	reset_module_page();
 
+	// The elements might have been re-populated since we last drew
+	moduleinfo = ModuleFactory::getModuleInfo(slug);
+	drawn_elements_revision = ModuleFactory::getElementsRevision();
+
 	size_t num_elements = moduleinfo.elements.size();
 	drawn_elements.reserve(num_elements);
 
