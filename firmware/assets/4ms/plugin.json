@@ -171,6 +171,12 @@
       "tags": ["Sampler"]
     },
     {
+      "slug": "MREC",
+      "name": "Multitrack Recorder",
+      "description": "Records up to 16 channels into one WAV file on the microSD card (proof of concept)",
+      "tags": ["Recording"]
+    },
+    {
       "slug": "CLKM",
       "name": "Clock Multiplier",
       "description": "Outputs a clock signal at a multiple of an incoming clock signal's tempo.",
