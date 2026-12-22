@@ -320,8 +320,8 @@ bool Module::draw_graphic_display(int display_id) {
 			return false;
 
 		rack::contextGet()->window->vg = disp.args.vg;
-		std::ranges::fill(disp.pix_buffer, 0);
 
+		nvgBeginPixelBufferFrame(disp.args.vg);
 		nvgBeginFrame(disp.args.vg, disp.widget->box.getWidth(), disp.widget->box.getHeight(), 1);
 
 		disp.args.clipBox = disp.widget->getBox().zeroPos();
@@ -339,7 +339,8 @@ bool Module::draw_graphic_display(int display_id) {
 
 		nvgEndFrame(disp.args.vg);
 
-		return true;
+		// Text is not included in this: labels are LVGL objects, which redraw themselves when changed
+		return nvgRenderPixelBufferFrame(disp.args.vg);
 	} else {
 		pr_err("cannot find display %d\n", display_id);
 		return false;

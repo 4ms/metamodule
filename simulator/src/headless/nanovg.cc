@@ -263,3 +263,10 @@ NVGcontext *nvgCreatePixelBufferContext(void *, std::span<uint32_t>, uint32_t, u
 
 void nvgDeletePixelBufferContext(NVGcontext *) {
 }
+
+void nvgBeginPixelBufferFrame(NVGcontext *) {
+}
+
+bool nvgRenderPixelBufferFrame(NVGcontext *) {
+	return false;
+}

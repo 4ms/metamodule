@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lvgl.h"
+#include "nanovg_pixbuf_recorder.hh"
 #include "thorvg.h"
 #include <cstdio>
 #include <span>
@@ -49,10 +50,15 @@ struct DrawContext {
 
 	unsigned px_per_3U = 240;
 
+	std::span<uint32_t> pix_buffer;
+
+	PathRecorder recorder;
+
 	tvg::SwCanvas *tvg_canvas{};
 
 	DrawContext(lv_obj_t *canvas, std::span<uint32_t> buff, uint32_t width)
-		: canvas{canvas} {
+		: canvas{canvas}
+		, pix_buffer{buff} {
 
 		lv_draw_label_dsc_init(&label_dsc);
 
