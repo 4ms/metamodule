@@ -5,6 +5,7 @@
 using MetaModule::NanoVG::PathRecorder;
 using Path = PathRecorder::Path;
 using Point = PathRecorder::Point;
+using MetaModule::NanoVG::PixelArea;
 
 namespace
 {
@@ -129,4 +130,127 @@ TEST_CASE("PathRecorder: paths are played back as recorded") {
 	REQUIRE(pts.size() == 2);
 	CHECK(pts[0].x == 1);
 	CHECK(pts[1].y == 4);
+}
+
+namespace
+{
+Path make_fill(uint8_t red) {
+	return {.type = Path::Type::Fill, .rgba = {red, 0, 0, 255}};
+}
+
+std::array<Point, 4> square(float x, float y, float size) {
+	return {{{x, y}, {x + size, y}, {x + size, y + size}, {x, y + size}}};
+}
+
+void add_square(PathRecorder &rec, uint8_t red, float x, float y, float size) {
+	auto pts = square(x, y, size);
+	rec.add_path(make_fill(red), std::span<const Point>{pts});
+}
+
+void check_bounds(PathRecorder::Bounds const &b, float x1, float y1, float x2, float y2) {
+	CHECK(b.x1 == doctest::Approx(x1));
+	CHECK(b.y1 == doctest::Approx(y1));
+	CHECK(b.x2 == doctest::Approx(x2));
+	CHECK(b.y2 == doctest::Approx(y2));
+}
+} // namespace
+
+TEST_CASE("PathRecorder: path bounds include stroke width and are limited by clip") {
+	PathRecorder rec;
+	std::array<Point, 2> line{{{10, 20}, {50, 20}}};
+
+	rec.begin_frame();
+	rec.add_path({.type = Path::Type::Stroke, .stroke_width = 10}, std::span<const Point>{line});
+	check_bounds(rec.get_paths()[0].bounds, 2.9f, 12.9f, 57.1f, 27.1f);
+
+	rec.add_path({.type = Path::Type::Stroke, .stroke_width = 10, .clip = PathRecorder::Rect{0, 15, 40, 100}},
+				 std::span<const Point>{line});
+	check_bounds(rec.get_paths()[1].bounds, 2.9f, 15.f, 40.f, 27.1f);
+
+	// Entirely outside of the clip
+	rec.add_path({.type = Path::Type::Stroke, .stroke_width = 10, .clip = PathRecorder::Rect{100, 100, 10, 10}},
+				 std::span<const Point>{line});
+	CHECK(rec.get_paths()[2].bounds.empty());
+}
+
+TEST_CASE("PathRecorder: only the area of changed paths is reported") {
+	PathRecorder rec;
+
+	auto draw = [&](float x, float y, uint8_t red) {
+		rec.begin_frame();
+		add_square(rec, 1, 0, 0, 100); // background
+		add_square(rec, red, x, y, 10);
+		add_square(rec, 3, 80, 80, 5); // foreground
+		return rec.commit_frame();
+	};
+
+	CHECK(draw(20, 20, 2));
+	check_bounds(rec.changed_bounds(), 0, 0, 100, 100);
+
+	CHECK_FALSE(draw(20, 20, 2));
+	CHECK(rec.changed_bounds().empty());
+
+	SUBCASE("moving covers the old and new positions") {
+		CHECK(draw(40, 25, 2));
+		check_bounds(rec.changed_bounds(), 20, 20, 50, 35);
+	}
+	SUBCASE("changing color") {
+		CHECK(draw(20, 20, 9));
+		check_bounds(rec.changed_bounds(), 20, 20, 30, 30);
+	}
+	SUBCASE("removing a path") {
+		rec.begin_frame();
+		add_square(rec, 1, 0, 0, 100);
+		add_square(rec, 3, 80, 80, 5);
+		CHECK(rec.commit_frame());
+		check_bounds(rec.changed_bounds(), 20, 20, 30, 30);
+	}
+	SUBCASE("swapping the order of two paths") {
+		rec.begin_frame();
+		add_square(rec, 1, 0, 0, 100);
+		add_square(rec, 3, 80, 80, 5);
+		add_square(rec, 2, 20, 20, 10);
+		CHECK(rec.commit_frame());
+		check_bounds(rec.changed_bounds(), 20, 20, 85, 85);
+	}
+}
+
+TEST_CASE("PathRecorder: repeated identical paths") {
+	PathRecorder rec;
+	auto draw = [&](unsigned count) {
+		rec.begin_frame();
+		for (auto i = 0u; i < count; i++)
+			add_square(rec, 1, 5, 5, 10);
+		return rec.commit_frame();
+	};
+	CHECK(draw(3));
+	CHECK_FALSE(draw(3));
+	CHECK(draw(2));
+	check_bounds(rec.changed_bounds(), 5, 5, 15, 15);
+	CHECK(draw(4));
+	check_bounds(rec.changed_bounds(), 5, 5, 15, 15);
+}
+
+TEST_CASE("PixelArea") {
+	CHECK(PixelArea{}.empty());
+	CHECK(PixelArea{}.width() == 0);
+	CHECK(PixelArea::covering({}, 1.f).empty());
+
+	auto a = PixelArea::covering({10, 20, 30, 40}, 0.5f);
+	CHECK(a.x1 == 4);
+	CHECK(a.y1 == 9);
+	CHECK(a.x2 == 16);
+	CHECK(a.y2 == 21);
+	CHECK(a.width() == 13);
+
+	CHECK(a.intersected({17, 0, 20, 100}).empty());
+	CHECK(a.intersected({16, 0, 20, 100}).width() == 1);
+	CHECK(a.united({}).width() == 13);
+	CHECK(PixelArea{}.united(a).height() == 13);
+	CHECK(a.united({0, 0, 1, 1}).x1 == 0);
+
+	// Huge values don't overflow
+	auto huge = PixelArea::covering({-1e30f, -1e30f, 1e30f, 1e30f}, 2.f).intersected({0, 0, 319, 239});
+	CHECK(huge.width() == 320);
+	CHECK(huge.height() == 240);
 }

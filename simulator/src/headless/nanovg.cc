@@ -261,12 +261,20 @@ NVGcontext *nvgCreatePixelBufferContext(void *, std::span<uint32_t>, uint32_t, u
 	return nullptr;
 }
 
+NVGcontext *nvgCreateBufferlessContext(void *, uint32_t, uint32_t, uint32_t) {
+	return nullptr;
+}
+
+std::shared_ptr<MetaModule::NanoVG::PathRenderer> nvgGetPathRenderer(NVGcontext *) {
+	return nullptr;
+}
+
 void nvgDeletePixelBufferContext(NVGcontext *) {
 }
 
-void nvgBeginPixelBufferFrame(NVGcontext *) {
+void nvgBeginRecordedFrame(NVGcontext *) {
 }
 
-bool nvgRenderPixelBufferFrame(NVGcontext *) {
+bool nvgCommitRecordedFrame(NVGcontext *) {
 	return false;
 }

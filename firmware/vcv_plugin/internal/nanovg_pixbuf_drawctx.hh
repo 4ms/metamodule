@@ -1,9 +1,9 @@
 #pragma once
 
 #include "lvgl.h"
-#include "nanovg_pixbuf_recorder.hh"
-#include "thorvg.h"
+#include "nanovg_path_renderer.hh"
 #include <cstdio>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -50,24 +50,18 @@ struct DrawContext {
 
 	unsigned px_per_3U = 240;
 
+	std::shared_ptr<PathRenderer> renderer;
+
+	// If this is empty, then paths are rasterized later, by the renderer
 	std::span<uint32_t> pix_buffer;
 
-	PathRecorder recorder;
-
-	tvg::SwCanvas *tvg_canvas{};
-
-	DrawContext(lv_obj_t *canvas, std::span<uint32_t> buff, uint32_t width)
+	DrawContext(lv_obj_t *canvas, unsigned width, unsigned height, unsigned px_per_3U, std::span<uint32_t> buff = {})
 		: canvas{canvas}
+		, px_per_3U{px_per_3U}
+		, renderer{std::make_shared<PathRenderer>(width, height, px_per_3U)}
 		, pix_buffer{buff} {
 
 		lv_draw_label_dsc_init(&label_dsc);
-
-		tvg_canvas = tvg::SwCanvas::gen();
-		tvg_canvas->target(buff.data(), width, width, buff.size() / width, tvg::ColorSpace::ARGB8888);
-	}
-
-	~DrawContext() {
-		delete tvg_canvas;
 	}
 };
 

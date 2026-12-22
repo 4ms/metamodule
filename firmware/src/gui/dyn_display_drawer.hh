@@ -4,7 +4,10 @@
 #include "gui/styles.hh"
 #include "patch_play/patch_playloader.hh"
 #include "pr_dbg.hh"
+#include "vcv_plugin/internal/nanovg_path_renderer.hh"
+#include "vcv_plugin/internal/rack_graphic_display.hh"
 #include <cmath>
+#include <memory>
 
 namespace MetaModule
 {
@@ -66,6 +69,19 @@ struct DynamicDisplayDrawer {
 				auto w = lv_obj_get_width(disp.lv_canvas);
 				auto h = lv_obj_get_height(disp.lv_canvas);
 
+				auto module = patch_playloader.get_plugin_module(module_id);
+
+				// Rack modules don't need pixel buffers: LVGL rasterizes the display as it refreshes the screen
+				disp.renderer = NanoVG::show_bufferless_graphic_display(module, disp.id, w, h, disp.lv_canvas);
+				if (disp.renderer) {
+					// Replace any image left over from the last display that used this canvas
+					static uint32_t empty_image{};
+					lv_canvas_set_buffer(disp.lv_canvas, &empty_image, 0, 0, LV_IMG_CF_TRUE_COLOR_ALPHA);
+					disp.renderer->attach(disp.lv_canvas);
+					lv_obj_clear_flag(disp.lv_canvas, LV_OBJ_FLAG_HIDDEN);
+					continue;
+				}
+
 				pr_trace("DynDraw: id:%d Create buffer %u*%u lvgl px: %u bytes\n", disp.id, w, h, w * h * 3);
 
 				// Create pixel buffers:
@@ -81,7 +97,7 @@ struct DynamicDisplayDrawer {
 				// lv_obj_set_style_border_opa(disp.lv_canvas, LV_OPA_50, LV_PART_MAIN);
 				// lv_obj_set_style_border_width(disp.lv_canvas, 1, LV_PART_MAIN);
 
-				if (auto module = patch_playloader.get_plugin_module(module_id))
+				if (module)
 					module->show_graphic_display(disp.id, disp.fullcolor_buffer, w, disp.lv_canvas);
 			}
 		}
@@ -100,8 +116,11 @@ struct DynamicDisplayDrawer {
 			// The module draws into fullcolor_buffer, and then we compare it against
 			// lv_buffer to detect if any pixels changed.
 			// If not, then we save a lot of time by not re-drawing the lv_canvas object.
+			// If the display has a renderer, there are no buffers: the renderer knows which area changed.
 			if (module->draw_graphic_display(disp.id)) {
-				if (copy_and_compare_buffer(disp.lv_buffer, disp.fullcolor_buffer))
+				if (disp.renderer)
+					disp.renderer->invalidate_changes(disp.lv_canvas);
+				else if (copy_and_compare_buffer(disp.lv_buffer, disp.fullcolor_buffer))
 					lv_obj_invalidate(disp.lv_canvas);
 			}
 
@@ -119,8 +138,12 @@ struct DynamicDisplayDrawer {
 
 			// Hide the canvas before freeing its buffer, so LVGL won't
 			// try to render it with a dangling pointer on the next redraw
-			if (disp.lv_canvas && lv_obj_is_valid(disp.lv_canvas))
+			if (disp.lv_canvas && lv_obj_is_valid(disp.lv_canvas)) {
 				lv_obj_add_flag(disp.lv_canvas, LV_OBJ_FLAG_HIDDEN);
+				if (disp.renderer)
+					disp.renderer->detach(disp.lv_canvas);
+			}
+			disp.renderer.reset();
 
 			disp.fullcolor_buffer.clear();
 			disp.lv_buffer.clear();
@@ -173,6 +196,7 @@ private:
 		lv_obj_t *lv_canvas{};
 		std::vector<char> lv_buffer;
 		std::vector<uint32_t> fullcolor_buffer;
+		std::shared_ptr<NanoVG::PathRenderer> renderer{}; // if set, then buffers are not used
 	};
 	std::vector<Display> displays;
 

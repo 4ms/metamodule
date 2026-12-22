@@ -3,7 +3,6 @@
 #include "lvgl.h"
 #include "nanovg_pixbuf_drawctx.hh"
 #include "nanovg_pixbuf_util.hh"
-#include "thorvg.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -35,53 +34,6 @@ static std::optional<PathRecorder::Rect> to_clip_rect(NVGscissor const *scissor)
 	};
 }
 
-static void rasterize(DrawContext *context, PathRecorder::Path const &path) {
-	// Scale by ratio of 1 Rack pixel to 1 MM pixel
-	auto scaling = mm_to_px(to_mm(1.), context->px_per_3U);
-	//
-	// @pp3U=811 => scaling = 2.1
-	// @pp3U=240 => scaling = 0.633
-	// @pp3U=180 => scaling = 0.474
-
-	auto points = context->recorder.get_points(path);
-	if (points.empty())
-		return;
-
-	auto poly = tvg::Shape::gen();
-
-	poly->moveTo(points[0].x, points[0].y);
-	for (auto pt : points.subspan(1)) {
-		poly->lineTo(pt.x, pt.y);
-	}
-
-	auto [r, g, b, a] = path.rgba;
-
-	if (path.type == PathRecorder::Path::Type::Fill) {
-		poly->close();
-		poly->fill(r, g, b, a);
-	} else {
-		poly->strokeFill(r, g, b, a);
-		poly->strokeWidth(path.stroke_width);
-	}
-
-	// Clip/Scissor
-	if (path.clip) {
-		auto clip_region = tvg::Shape::gen();
-		clip_region->appendRect(path.clip->x, path.clip->y, path.clip->w, path.clip->h);
-		poly->clip(clip_region);
-	}
-
-	// Scene is required for clipping (at least in ThorVG 1.0-pre)
-	auto scene = tvg::Scene::gen();
-	scene->push(poly);
-	scene->scale(scaling);
-
-	context->tvg_canvas->push(scene);
-	context->tvg_canvas->draw();
-	context->tvg_canvas->sync();
-	context->tvg_canvas->remove();
-}
-
 void renderFill(void *uptr,
 				NVGpaint *paint,
 				NVGcompositeOperationState compositeOperation,
@@ -110,7 +62,7 @@ void renderFill(void *uptr,
 		if (path.count < 3)
 			continue;
 
-		context->recorder.add_path({.type = PathRecorder::Path::Type::Fill, .rgba = {r, g, b, a}, .clip = clip},
+		context->renderer->recorder.add_path({.type = PathRecorder::Path::Type::Fill, .rgba = {r, g, b, a}, .clip = clip},
 								   std::span<const NVGvertex>{path.fill, (size_t)path.count});
 	}
 }
@@ -150,7 +102,7 @@ void renderStroke(void *uptr,
 		if (path.count < 2 || path.nstroke < 1)
 			continue;
 
-		context->recorder.add_path({.type = PathRecorder::Path::Type::Stroke,
+		context->renderer->recorder.add_path({.type = PathRecorder::Path::Type::Stroke,
 									.rgba = {r, g, b, a},
 									.stroke_width = strokeWidth,
 									.clip = clip},
@@ -397,8 +349,7 @@ void renderFlush(void *uptr) {
 
 } // namespace MetaModule::NanoVG
 
-NVGcontext *
-nvgCreatePixelBufferContext(void *canvas, std::span<uint32_t> buffer, uint32_t buffer_width, uint32_t px_per_3U) {
+static NVGcontext *create_context(MetaModule::NanoVG::DrawContext *draw_ctx) {
 	NVGparams params;
 	NVGcontext *ctx = nullptr;
 
@@ -419,9 +370,7 @@ nvgCreatePixelBufferContext(void *canvas, std::span<uint32_t> buffer, uint32_t b
 	params.renderDelete = renderDelete;
 	params.renderText = renderText;
 
-	auto draw_ctx = new DrawContext{(lv_obj_t *)canvas, buffer, buffer_width};
-	dump_draw("Create new DrawContext %p with px_per_3U %u\n", draw_ctx, px_per_3U);
-	draw_ctx->px_per_3U = px_per_3U;
+	dump_draw("Create new DrawContext %p with px_per_3U %u\n", draw_ctx, draw_ctx->px_per_3U);
 	params.userPtr = draw_ctx;
 
 	params.edgeAntiAlias = 0;
@@ -436,27 +385,40 @@ nvgCreatePixelBufferContext(void *canvas, std::span<uint32_t> buffer, uint32_t b
 	}
 }
 
+NVGcontext *
+nvgCreatePixelBufferContext(void *canvas, std::span<uint32_t> buffer, uint32_t buffer_width, uint32_t px_per_3U) {
+	unsigned height = buffer.size() / buffer_width;
+	return create_context(
+		new MetaModule::NanoVG::DrawContext{(lv_obj_t *)canvas, buffer_width, height, px_per_3U, buffer});
+}
+
+NVGcontext *nvgCreateBufferlessContext(void *canvas, uint32_t width, uint32_t height, uint32_t px_per_3U) {
+	return create_context(new MetaModule::NanoVG::DrawContext{(lv_obj_t *)canvas, width, height, px_per_3U});
+}
+
+std::shared_ptr<MetaModule::NanoVG::PathRenderer> nvgGetPathRenderer(NVGcontext *ctx) {
+	return MetaModule::NanoVG::get_drawcontext(nvgInternalParams(ctx)->userPtr)->renderer;
+}
+
 void nvgDeletePixelBufferContext(NVGcontext *ctx) {
 	dump_draw("Delete NVGcontext %p\n", ctx);
 	if (ctx)
 		nvgDeleteInternal(ctx);
 }
 
-void nvgBeginPixelBufferFrame(NVGcontext *ctx) {
+void nvgBeginRecordedFrame(NVGcontext *ctx) {
 	auto context = MetaModule::NanoVG::get_drawcontext(nvgInternalParams(ctx)->userPtr);
-	context->recorder.begin_frame();
+	context->renderer->recorder.begin_frame();
 }
 
-bool nvgRenderPixelBufferFrame(NVGcontext *ctx) {
+bool nvgCommitRecordedFrame(NVGcontext *ctx) {
 	auto context = MetaModule::NanoVG::get_drawcontext(nvgInternalParams(ctx)->userPtr);
 
-	if (!context->recorder.commit_frame())
+	if (!context->renderer->recorder.commit_frame())
 		return false;
 
-	std::ranges::fill(context->pix_buffer, 0);
-	for (auto const &path : context->recorder.get_paths()) {
-		MetaModule::NanoVG::rasterize(context, path);
-	}
+	if (!context->pix_buffer.empty())
+		context->renderer->rasterize_all(context->pix_buffer);
 
 	return true;
 }
