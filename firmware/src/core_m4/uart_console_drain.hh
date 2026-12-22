@@ -4,7 +4,10 @@
 #include "console/console_routing.hh"
 #include "core_a7/mp1_uart_log.hh"
 #include "drivers/hsem.hh"
+#include "drivers/interrupt.hh"
 #include "drivers/rcc.hh"
+#include "usb/device_cdc/console_commands.hh"
+#include "util/lockfree_fifo_spsc.hh"
 #include <cstdio>
 
 namespace MetaModule
@@ -17,12 +20,19 @@ namespace MetaModule
 // DMA transfer.
 // If the DMA reports a transfer error, or keeps stalling, we permanently fall
 // back to feeding UART->TDR fifo directly.
+//
+// RX is received in the UART interrupt into rx_fifo, so commands typed while
+// the main loop is held up (e.g. by a USB drive write) don't overflow the
+// UART's own FIFO.
 class UartConsoleDrain {
 public:
-	UartConsoleDrain(std::array<ConcurrentBuffer *, ConsoleBufferReader::NumBuffers> buffers)
-		: reader{buffers} {
+	UartConsoleDrain(std::array<ConcurrentBuffer *, ConsoleBufferReader::NumBuffers> buffers,
+					 DevDriveBlock &dev_drive_msgs)
+		: reader{buffers}
+		, commands{reader, dev_drive_msgs, ConsoleCommands::Console::Uart} {
 		Mp1UartLog::init();
 		init_dma();
+		init_rx();
 	}
 
 	void set_color(bool enabled) {
@@ -32,6 +42,9 @@ public:
 	void process() {
 		if (ConsoleRouting::usb_console_active) {
 			usb_was_active = true;
+			// Not meant for the USB console: drop it
+			while (rx_fifo.get())
+				;
 			return;
 		}
 		if (usb_was_active) {
@@ -43,6 +56,7 @@ public:
 		auto uart = Mp1UartLog::uart_regs();
 
 		poll_rx(uart);
+		commands.process(HAL_GetTick());
 
 		if (dma_running) {
 			const auto flags = DMA1->LISR;
@@ -102,16 +116,26 @@ public:
 
 private:
 	void poll_rx(USART_TypeDef *uart) {
-		if (uart->ISR & USART_ISR_ORE)
-			uart->ICR = USART_ICR_ORECF;
+		// The A7 sets up the UART, and may do it again after init_rx()
+		if (!(uart->CR1 & USART_CR1_RXNEIE_RXFNEIE))
+			uart->CR1 |= USART_CR1_RXNEIE_RXFNEIE;
 
-		while (uart->ISR & USART_ISR_RXNE_RXFNE) {
-			char c = uart->RDR;
-			if (c == 'c')
-				reader.set_color(true);
-			else if (c == 'm')
-				reader.set_color(false);
-		}
+		// Same commands as the USB console
+		while (auto c = rx_fifo.get())
+			commands.put(*c);
+	}
+
+	void init_rx() {
+		mdrivlib::Interrupt::register_and_start_isr(UART7_IRQn, RxIrqPriority, 0, [this] {
+			auto uart = Mp1UartLog::uart_regs();
+			if (uart->ISR & USART_ISR_ORE)
+				uart->ICR = USART_ICR_ORECF;
+			while (uart->ISR & USART_ISR_RXNE_RXFNE) {
+				const auto c = static_cast<uint8_t>(uart->RDR);
+				rx_fifo.put(c); // dropped if full
+			}
+		});
+		Mp1UartLog::uart_regs()->CR1 |= USART_CR1_RXNEIE_RXFNEIE;
 	}
 
 	void init_dma() {
@@ -223,6 +247,10 @@ private:
 	static constexpr uint32_t MaxDmaStalls = 8; // consecutive, reset by any completed transfer
 
 	ConsoleBufferReader reader;
+	ConsoleCommands commands;
+	LockFreeFifoSpsc<uint8_t, 256> rx_fifo;
+	// Above the USB OTG interrupt (3), so a long USB handler can't overflow the UART FIFO
+	static constexpr unsigned RxIrqPriority = 2;
 	std::array<uint8_t, 256> bounce;
 	size_t tx_pos = 0;
 	size_t tx_len = 0;

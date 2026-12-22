@@ -48,7 +48,8 @@ int main() {
 	// Sends all cores' printf() output to the UART (in the loops below)
 	UartConsoleDrain console_drain{{SharedMemoryS::ptrs.console_a7_0_buff,
 									SharedMemoryS::ptrs.console_a7_1_buff,
-									SharedMemoryS::ptrs.console_m4_buff}};
+									SharedMemoryS::ptrs.console_m4_buff},
+								   *SharedMemoryS::ptrs.dev_drive_msgs};
 
 	// USB
 	UsbManager usb{{SharedMemoryS::ptrs.console_a7_0_buff,

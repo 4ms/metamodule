@@ -66,6 +66,7 @@ class PageManager {
 	enum class MidiPCLoadState { Idle, Requesting, Loading };
 	PatchLocation midi_pc_target_loc{};
 	PageId midi_pc_target_page = PageId::PatchView;
+	PatchLocation load_target_loc{};
 
 public:
 	PageBase *cur_page = &page_mainmenu;
@@ -190,6 +191,21 @@ public:
 		info.patch_playloader.request_load_view_patch();
 
 		return {.success = true};
+	}
+
+	// Opens a patch file from a volume, jumps to PatchView and plays it, the
+	// same way a MIDI Program Change does
+	Result load_patch_file(std::string_view path) {
+		auto [filename, vol] = split_volume(path);
+		load_target_loc = PatchLocation{std::string(filename), vol};
+		return patch_switch.jump_to_patch(load_target_loc, [this]() { play_loaded_patch(); });
+	}
+
+	// Called once the patch is open, which can be after the missing plugins dialog
+	void play_loaded_patch() {
+		gui_state.force_redraw_patch = true;
+		page_list.request_new_page_no_history(PageId::PatchView, {.patch_loc_hash = PatchLocHash{load_target_loc}});
+		info.patch_playloader.request_load_view_patch();
 	}
 
 	void handle_dialog_popups() {
