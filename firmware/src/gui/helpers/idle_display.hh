@@ -57,7 +57,7 @@ inline std::optional<unsigned> find_idle_display_element(ModuleInfoView const &i
 		float top = centered ? display->y_mm - display->height_mm / 2 : display->y_mm;
 		float dist = std::max(std::abs(left - ss.position_mm->first), std::abs(top - ss.position_mm->second));
 
-		if (dist <= best_dist) {
+		if (dist < best_dist) {
 			best_dist = dist;
 			found = i;
 		}
