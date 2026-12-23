@@ -1,6 +1,7 @@
 #pragma once
 #include "console/concurrent_buffer.hh"
 #include "core_intercom/shared_memory.hh"
+#include "drivers/stm32xx.h"
 #include "dynload/plugin_manager.hh"
 #include "fs/dev_drive.hh"
 #include "gui/notify/queue.hh"
@@ -12,6 +13,8 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace MetaModule
@@ -48,6 +51,8 @@ public:
 	uint32_t retries = 10;
 
 	void process(bool should_enable) {
+		process_cpu_load();
+
 		// An install already under way owns the drive until it finishes
 		if (installing_) {
 			process_install();
@@ -102,9 +107,12 @@ private:
 
 		handle_command(dev_block, cmd);
 
-		// An install finishes over several passes: report it when the queue is done
+		// An install finishes over several passes: report it when the queue is done.
+		// So does a CPU load measurement.
 		if (installing_)
 			finish_after_install_ = cmd_count;
+		else if (cpu_measure_)
+			cpu_measure_->command_count = cmd_count;
 		else
 			finish_command(cmd_count);
 	}
@@ -150,8 +158,73 @@ private:
 				load_patch(std::string{block.argument()});
 				break;
 
+			case DevDriveCommand::CpuLoad:
+				start_cpu_load();
+				break;
+
 			case DevDriveCommand::None:
 				break;
+		}
+	}
+
+	// The per-module measurement costs a few percent CPU, so it is turned on only
+	// for the time of the command
+	void start_cpu_load() {
+		bool was_detailed = play_loader_.is_live_load_detailed();
+		play_loader_.set_live_load_detail(true);
+		cpu_measure_ = CpuMeasure{
+			.start_ms = HAL_GetTick(), .was_detailed = was_detailed, .start = play_loader_.get_live_load_totals()};
+	}
+
+	void process_cpu_load() {
+		if (!cpu_measure_ || HAL_GetTick() - cpu_measure_->start_ms < CpuMeasureMs)
+			return;
+
+		report_cpu_load(cpu_measure_->start, play_loader_.get_live_load_totals());
+
+		play_loader_.set_live_load_detail(cpu_measure_->was_detailed);
+		finish_command(cpu_measure_->command_count);
+		cpu_measure_.reset();
+	}
+
+	// Average over the measurement, in percent of the audio block period, as on
+	// the Load Balance page
+	void report_cpu_load(LiveLoadMeter::Totals const &start, LiveLoadMeter::Totals const &end) {
+		auto num_modules = play_loader_.num_modules();
+		auto load = LiveLoadMeter::average(start, end, num_modules);
+		if (!load.valid) {
+			printf("No patch is playing\n");
+			return;
+		}
+
+		printf("CPU load, %% of the audio block, average of %u blocks:\n", unsigned(end.blocks - start.blocks));
+
+		std::pair<char const *, unsigned> const parts[] = {
+			{"core 1 modules", load.core_modules[0]},
+			{"cables", load.cables},
+			{"core 2 modules", load.core_modules[1]},
+			{"cables", load.core2_cables},
+			{"sync", load.sync + load.sync2},
+			{"mappings", load.mappings},
+			{"midi", load.midi},
+			{"overhead", load.overhead},
+		};
+		printf(" ");
+		for (auto [name, tenths] : parts)
+			printf(" %s: %u.%u", name, tenths / 10u, tenths % 10u);
+		printf("\n");
+
+		for (unsigned id = 1; id < num_modules && id < load.modules.size(); id++) {
+			auto slug = play_loader_.module_slug(id);
+			auto core = play_loader_.core_of_module(id);
+			auto tenths = load.modules[id];
+			printf("  %2u %-28.*s core %c %3u.%u\n",
+				   id,
+				   (int)slug.size(),
+				   slug.data(),
+				   core ? char('1' + *core) : '-',
+				   tenths / 10u,
+				   tenths % 10u);
 		}
 	}
 
@@ -393,6 +466,19 @@ private:
 	uint32_t last_eject_count_ = 0;
 	uint32_t last_command_count_ = 0;
 	std::optional<uint32_t> finish_after_install_{};
+
+	struct CpuMeasure {
+		uint32_t start_ms{};
+		bool was_detailed{};
+		LiveLoadMeter::Totals start{};
+		uint32_t command_count{};
+	};
+	std::optional<CpuMeasure> cpu_measure_{};
+
+	// Long enough to average over many blocks at any block size (93 blocks of
+	// 512 at 48kHz, 3000 of 16), short enough to wait for at the console
+	static constexpr uint32_t CpuMeasureMs = 1000;
+
 	bool host_ejected_ = false;
 
 	std::vector<std::string> queue_;

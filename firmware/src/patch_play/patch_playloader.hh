@@ -361,6 +361,26 @@ struct PatchPlayLoader {
 		player_.live_load.set_detailed(on);
 	}
 
+	LiveLoadMeter::Totals get_live_load_totals() const {
+		return player_.live_load.totals();
+	}
+
+	bool is_live_load_detailed() const {
+		return player_.live_load.detailed();
+	}
+
+	unsigned num_modules() const {
+		return player_.num_modules;
+	}
+
+	std::optional<unsigned> core_of_module(unsigned module_id) const {
+		return player_.core_of_module(module_id);
+	}
+
+	std::string_view module_slug(unsigned module_id) const {
+		return player_.module_slug(module_id);
+	}
+
 	//
 	// Audio and user settings
 	//
