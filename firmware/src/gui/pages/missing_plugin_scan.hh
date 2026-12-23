@@ -62,6 +62,10 @@ struct MissingPluginScanner {
 	// completed_cb is called when the process is done whether it succeeds or not, and
 	// GUI focus will be restored to the parent_group as well.
 	void start(PatchData *patch, lv_group_t *parent_group, std::function<void(bool)> completed_cb) {
+		// A popup left open by a previous scan is for a different patch. Close it before finding
+		// the group to return to, since the active group is the popup's own while it's open.
+		dismiss_popup();
+
 		init_handling = true;
 		just_done = false;
 
@@ -126,6 +130,12 @@ struct MissingPluginScanner {
 	void hide() {
 		missing_plugin_popup.hide();
 		lv_hide(waitspinner);
+	}
+
+	// Close the popup without answering it, if it's open
+	void dismiss_popup() {
+		if (missing_plugin_popup.is_visible())
+			missing_plugin_popup.hide();
 	}
 
 	// Back button: answer the popup as Cancel would ("Load missing plugins?"), or OK ("Not found"),

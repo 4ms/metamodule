@@ -137,6 +137,9 @@ public:
 		if (auto newpage = page_list.get_requested_page()) {
 			if (newpage->page) {
 				hide_idle_display();
+				// The new page takes the focus, so a popup left open (e.g. a patch was loaded by MIDI PC
+				// or Dev Drive) couldn't be answered
+				missing_plugins.dismiss_popup();
 				cur_page->blur();
 				cur_page = newpage->page;
 				// debug_print_args(newpage);
