@@ -219,11 +219,11 @@ public:
 			gui_state.file_browser_visible.register_state(true);
 
 		} else if (missing_plugins.is_active()) {
-			bool was_visible = missing_plugins.is_visible();
 			missing_plugins.process();
 
-			// The popup is drawn on top of the screensaver, and would stay there until it's answered
-			if (missing_plugins.is_visible() && !was_visible)
+			// The popup is drawn on top of the screensaver, and would stay there until it's answered.
+			// It might already have been open (under the screensaver) if another patch was loaded by MIDI PC
+			if (missing_plugins.is_visible())
 				screensaver.wake();
 
 		} else {
