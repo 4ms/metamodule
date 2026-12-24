@@ -119,8 +119,13 @@ struct DynamicDisplayDrawer {
 
 			// Hide the canvas before freeing its buffer, so LVGL won't
 			// try to render it with a dangling pointer on the next redraw
-			if (disp.lv_canvas && lv_obj_is_valid(disp.lv_canvas))
+			if (disp.lv_canvas && lv_obj_is_valid(disp.lv_canvas)) {
 				lv_obj_add_flag(disp.lv_canvas, LV_OBJ_FLAG_HIDDEN);
+
+				// Text is drawn as child labels of the canvas, which the module no longer tracks:
+				// remove them so they aren't left behind if this canvas is used again
+				lv_obj_clean(disp.lv_canvas);
+			}
 
 			disp.fullcolor_buffer.clear();
 			disp.lv_buffer.clear();

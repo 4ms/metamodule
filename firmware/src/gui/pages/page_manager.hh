@@ -1,6 +1,8 @@
 #pragma once
 #include "fs/helpers.hh"
+#include "gui/elements/idle_display_overlay.hh"
 #include "gui/elements/screensaver.hh"
+#include "gui/helpers/idle_display.hh"
 #include "gui/knobset_button.hh"
 #include "gui/notify/clip_indicators.hh"
 #include "gui/notify/display.hh"
@@ -62,6 +64,9 @@ class PageManager {
 	JackMapViewPage page_jackmap{info};
 	MidiMapViewPage page_midimap{info};
 	FullscreenGraphicPage page_fullscreen_graphic{info};
+
+	IdleDisplayCheck idle_display_check;
+	IdleDisplayOverlay idle_display_overlay{info.patch_playloader};
 
 	enum class MidiPCLoadState { Idle, Requesting, Loading };
 	PatchLocation midi_pc_target_loc{};
@@ -132,6 +137,7 @@ public:
 
 		if (auto newpage = page_list.get_requested_page()) {
 			if (newpage->page) {
+				hide_idle_display();
 				cur_page->blur();
 				cur_page = newpage->page;
 				// debug_print_args(newpage);
@@ -147,13 +153,17 @@ public:
 
 		handle_write_settings();
 
-		screensaver.update();
+		check_idle_display();
+
+		update_screensaver_timeout();
 	}
 
 	// Blur the current page and jump to MainMenu if we're on a page related to a patch.
 	// Pages like ModuleView hold objects created by plugin code (e.g. a VCV context menu),
 	// so this must be called before a plugin is unloaded.
 	void leave_patch_pages() {
+		hide_idle_display();
+
 		auto cur_page_id = page_list.current_page();
 		if (cur_page_id != PageId::MainMenu && cur_page_id != PageId::PatchSel && cur_page_id != PageId::SystemMenu) {
 			cur_page->blur();
@@ -225,7 +235,12 @@ public:
 			gui_state.file_browser_visible.register_state(true);
 
 		} else if (missing_plugins.is_active()) {
+			bool was_visible = missing_plugins.is_visible();
 			missing_plugins.process();
+
+			// The popup is drawn on top of the screensaver, and would stay there until it's answered
+			if (missing_plugins.is_visible() && !was_visible)
+				screensaver.wake();
 
 		} else {
 			gui_state.file_browser_visible.register_state(false);
@@ -396,8 +411,9 @@ public:
 	}
 
 	void update_screensaver() {
-		// Wake screen saver on knob movement
-		if (screensaver.is_active() && screensaver.can_wake_on_knob()) {
+		// Wake screen saver on knob movement. If a full-screen display was already open, it stays up
+		// after the timeout without the screensaver being active: then this restarts the timeout.
+		if ((screensaver.is_active() || screensaver.timed_out()) && screensaver.can_wake_on_knob()) {
 			for (auto const &knob : info.params.knobs) {
 				if (knob.changed) {
 					screensaver.wake();
@@ -405,6 +421,125 @@ public:
 				}
 			}
 		}
+	}
+
+	// Warn when a patch starts playing if its Idle Display can't be found, e.g. a patch made in
+	// VCV Rack that refers to a display this module doesn't have here. Warn again whenever the
+	// entry changes or the patch is reloaded.
+	void check_idle_display() {
+		if (info.patch_playloader.is_loading_patch()) {
+			idle_display_check.reset();
+			return;
+		}
+
+		auto patch = info.open_patch_manager.get_playing_patch();
+		if (!patch)
+			return;
+
+		auto ss = patch->find_idle_display();
+		if (!idle_display_check.needs_check(info.open_patch_manager.get_playing_patch_loc_hash(), ss))
+			return;
+
+		if (ss && !idle_display_light_idx(*patch)) {
+			info.notify_queue.put({"Idle Display not found on " + module_display_name(*patch, ss->module_id) +
+									   ": the screensaver will be blank",
+								   Notification::Priority::Info,
+								   3000});
+		}
+	}
+
+	void update_screensaver_timeout() {
+		// A patch can be loaded without touching the module (e.g. by MIDI PC or Dev Drive). It's shown
+		// for the full time before going blank, however long it's been since the last input.
+		if (info.patch_playloader.is_loading_patch())
+			screensaver.restart_display_countdown();
+
+		if (screensaver.in_display_mode() || idle_display_overlay.is_visible()) {
+			update_idle_display();
+			return;
+		}
+
+		// Wait for a requested patch load: until then the playing patch is the old one
+		if (info.patch_playloader.is_loading_patch())
+			return;
+
+		// The screen went blank, but a patch with an Idle Display is playing now (e.g. loaded by MIDI PC)
+		if (screensaver.is_active()) {
+			if (auto idle_display = find_idle_display())
+				show_idle_display(*idle_display);
+			return;
+		}
+
+		if (!screensaver.timed_out())
+			return;
+
+		// A display that's already open full-screen stays as it is, until it could burn in
+		if (is_playing_fullscreen_display() && !screensaver.display_timed_out())
+			return;
+
+		if (auto idle_display = find_idle_display())
+			show_idle_display(*idle_display);
+		else
+			screensaver.show_blank();
+	}
+
+	void update_idle_display() {
+		// The screensaver was woken, or the display's module might be about to go away.
+		// After a patch load the timeout is checked again.
+		if (!screensaver.in_display_mode() || info.patch_playloader.is_loading_patch()) {
+			hide_idle_display();
+			return;
+		}
+
+		auto idle_display = find_idle_display();
+		if (!idle_display) {
+			hide_idle_display();
+			screensaver.show_blank();
+			return;
+		}
+
+		// The patch changed, and has another Idle Display
+		if (!idle_display_overlay.is_showing(*idle_display))
+			show_idle_display(*idle_display);
+
+		idle_display_overlay.draw();
+	}
+
+	void show_idle_display(ResolvedIdleDisplay const &idle_display) {
+		cur_page->suspend_displays();
+		idle_display_overlay.show(*info.open_patch_manager.get_playing_patch(), idle_display);
+		screensaver.enter_display_mode();
+	}
+
+	// Uncovers the current page
+	void hide_idle_display() {
+		if (idle_display_overlay.is_visible()) {
+			idle_display_overlay.hide();
+			cur_page->resume_displays();
+		}
+		screensaver.reset_display_mode();
+	}
+
+	// A stopped patch's display doesn't change, so it would burn in
+	bool is_playing_fullscreen_display() const {
+		return cur_page == &page_fullscreen_graphic && page_fullscreen_graphic.is_showing_display() &&
+			   info.patch_playloader.is_playing();
+	}
+
+	// The Idle Display to show now, or nullopt if the screen should be blank
+	std::optional<ResolvedIdleDisplay> find_idle_display() const {
+		// The full-screen page draws a module display itself, and stays up instead of the Idle Display
+		if (cur_page == &page_fullscreen_graphic)
+			return std::nullopt;
+
+		if (!info.patch_playloader.is_playing() || screensaver.display_timed_out())
+			return std::nullopt;
+
+		auto patch = info.open_patch_manager.get_playing_patch();
+		if (!patch)
+			return std::nullopt;
+
+		return resolve_idle_display(*patch);
 	}
 
 	void handle_back_event() {

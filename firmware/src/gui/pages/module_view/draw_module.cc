@@ -264,7 +264,7 @@ void ModuleViewPage::update_graphic_throttle_setting() {
 }
 
 void ModuleViewPage::prepare_dynamic_elements() {
-	if (!dynamic_elements_prepared) {
+	if (!dynamic_elements_prepared && !displays_suspended) {
 		dyn_draw.prepare_module(drawn_elements, this_module_id, canvas);
 		dynamic_elements_prepared = true;
 	}
