@@ -1,0 +1,15 @@
+PatchData:
+  patch_name: USB MIDI Loop Test
+  description: Sends numbered CCs over USB to a module playing USB MIDI Echo and checks they come back
+  module_slugs:
+    0: '4msCompany:HubMedium'
+    1: 'UsbMidiLoop:MidiLoopTest'
+  int_cables: []
+  mapped_ins: []
+  mapped_outs: []
+  static_knobs: []
+  mapped_knobs: []
+  midi_maps:
+    name: ''
+    set: []
+  midi_poly_num: 0

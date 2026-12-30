@@ -161,6 +161,29 @@ USBH_StatusTypeDef USBH_MSC_BOT_Init(USBH_HandleTypeDef *phost)
 
 
 
+#if (USBH_OTG_DMA == 1U)
+/**
+  * @brief  MetaModule: the length of the next data stage URB, in DMA mode.
+  *         The OTG core moves many packets per URB with DMA, so the data stage
+  *         isn't split into one URB per packet. A URB's length is a uint16_t, and
+  *         the HAL handles at most 256 packets per transfer.
+  * @param  ep_size: max packet size of the endpoint
+  * @param  remaining: bytes left in the data stage
+  * @retval URB length
+  */
+static uint32_t USBH_MSC_BOT_ChunkLength(uint16_t ep_size, uint32_t remaining)
+{
+  uint32_t max_packets = 0xFFFFU / ep_size;
+
+  if (max_packets > 256U)
+  {
+    max_packets = 256U;
+  }
+
+  return (remaining < (max_packets * ep_size)) ? remaining : (max_packets * ep_size);
+}
+#endif
+
 /**
   * @brief  USBH_MSC_BOT_Process
   *         The function handle the BOT protocol.
@@ -224,6 +247,16 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process(USBH_HandleTypeDef *phost, uint8_t lun)
       }
       else if (URB_Status == USBH_URB_NOTREADY)
       {
+#if (USBH_OTG_DMA == 1U)
+        {
+          /* MetaModule: wait for the channel to halt before sending the CBW again */
+          uint32_t acked;
+          if (USBH_LL_GetOutProgress(phost, MSC_Handle->OutPipe, &acked) == USBH_BUSY)
+          {
+            break;
+          }
+        }
+#endif
         /* Re-send CBW */
         MSC_Handle->hbot.state = BOT_SEND_CBW;
 
@@ -255,9 +288,16 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process(USBH_HandleTypeDef *phost, uint8_t lun)
       break;
 
     case BOT_DATA_IN:
+#if (USBH_OTG_DMA == 1U)
+      MSC_Handle->hbot.xfer_len = USBH_MSC_BOT_ChunkLength(MSC_Handle->InEpSize,
+                                                           MSC_Handle->hbot.cbw.field.DataTransferLength);
+      (void)USBH_BulkReceiveData(phost, MSC_Handle->hbot.pbuf,
+                                 (uint16_t)MSC_Handle->hbot.xfer_len, MSC_Handle->InPipe);
+#else
       /* Send first packet */
       (void)USBH_BulkReceiveData(phost, MSC_Handle->hbot.pbuf,
                                  MSC_Handle->InEpSize, MSC_Handle->InPipe);
+#endif
 
       MSC_Handle->hbot.state = BOT_DATA_IN_WAIT;
 
@@ -269,6 +309,35 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process(USBH_HandleTypeDef *phost, uint8_t lun)
 
       if (URB_Status == USBH_URB_DONE)
       {
+#if (USBH_OTG_DMA == 1U)
+        /* MetaModule: a short packet ends the data stage early: go on to the CSW */
+        uint32_t received = USBH_LL_GetLastXferSize(phost, MSC_Handle->InPipe);
+        uint8_t short_xfer = (received < MSC_Handle->hbot.xfer_len) ? 1U : 0U;
+
+        if (received > MSC_Handle->hbot.cbw.field.DataTransferLength)
+        {
+          received = MSC_Handle->hbot.cbw.field.DataTransferLength;
+        }
+        MSC_Handle->hbot.cbw.field.DataTransferLength -= received;
+
+        if (short_xfer != 0U)
+        {
+          MSC_Handle->hbot.cbw.field.DataTransferLength = 0U;
+        }
+
+        /* More Data To be Received */
+        if (MSC_Handle->hbot.cbw.field.DataTransferLength > 0U)
+        {
+          /* Only advance pbuf when another chunk follows: the SCSI layer parses
+             a command's response from pbuf once the data stage is done (as in
+             ST's code, which leaves pbuf on the last packet received) */
+          MSC_Handle->hbot.pbuf += received;
+          MSC_Handle->hbot.xfer_len = USBH_MSC_BOT_ChunkLength(MSC_Handle->InEpSize,
+                                                               MSC_Handle->hbot.cbw.field.DataTransferLength);
+          (void)USBH_BulkReceiveData(phost, MSC_Handle->hbot.pbuf,
+                                     (uint16_t)MSC_Handle->hbot.xfer_len, MSC_Handle->InPipe);
+        }
+#else
         /* Adjust Data pointer and data length */
         if (MSC_Handle->hbot.cbw.field.DataTransferLength > MSC_Handle->InEpSize)
         {
@@ -287,6 +356,7 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process(USBH_HandleTypeDef *phost, uint8_t lun)
           (void)USBH_BulkReceiveData(phost, MSC_Handle->hbot.pbuf,
                                      MSC_Handle->InEpSize, MSC_Handle->InPipe);
         }
+#endif
         else
         {
           /* If value was 0, and successful transfer, then change the state */
@@ -330,8 +400,15 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process(USBH_HandleTypeDef *phost, uint8_t lun)
 
     case BOT_DATA_OUT:
 
+#if (USBH_OTG_DMA == 1U)
+      MSC_Handle->hbot.xfer_len = USBH_MSC_BOT_ChunkLength(MSC_Handle->OutEpSize,
+                                                           MSC_Handle->hbot.cbw.field.DataTransferLength);
+      (void)USBH_BulkSendData(phost, MSC_Handle->hbot.pbuf,
+                              (uint16_t)MSC_Handle->hbot.xfer_len, MSC_Handle->OutPipe, 1U);
+#else
       (void)USBH_BulkSendData(phost, MSC_Handle->hbot.pbuf,
                               MSC_Handle->OutEpSize, MSC_Handle->OutPipe, 1U);
+#endif
 
       MSC_Handle->hbot.state  = BOT_DATA_OUT_WAIT;
       break;
@@ -341,6 +418,19 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process(USBH_HandleTypeDef *phost, uint8_t lun)
 
       if (URB_Status == USBH_URB_DONE)
       {
+#if (USBH_OTG_DMA == 1U)
+        MSC_Handle->hbot.cbw.field.DataTransferLength -= MSC_Handle->hbot.xfer_len;
+
+        /* More Data To be Sent */
+        if (MSC_Handle->hbot.cbw.field.DataTransferLength > 0U)
+        {
+          MSC_Handle->hbot.pbuf += MSC_Handle->hbot.xfer_len;
+          MSC_Handle->hbot.xfer_len = USBH_MSC_BOT_ChunkLength(MSC_Handle->OutEpSize,
+                                                               MSC_Handle->hbot.cbw.field.DataTransferLength);
+          (void)USBH_BulkSendData(phost, MSC_Handle->hbot.pbuf,
+                                  (uint16_t)MSC_Handle->hbot.xfer_len, MSC_Handle->OutPipe, 1U);
+        }
+#else
         /* Adjust Data pointer and data length */
         if (MSC_Handle->hbot.cbw.field.DataTransferLength > MSC_Handle->OutEpSize)
         {
@@ -358,6 +448,7 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process(USBH_HandleTypeDef *phost, uint8_t lun)
           (void)USBH_BulkSendData(phost, MSC_Handle->hbot.pbuf,
                                   MSC_Handle->OutEpSize, MSC_Handle->OutPipe, 1U);
         }
+#endif
         else
         {
           /* If value was 0, and successful transfer, then change the state */
@@ -376,6 +467,27 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process(USBH_HandleTypeDef *phost, uint8_t lun)
 
       else if (URB_Status == USBH_URB_NOTREADY)
       {
+#if (USBH_OTG_DMA == 1U)
+        {
+          /* MetaModule: a transaction error halted the channel partway through a
+             multi-packet transfer. Sending the same buffer again would repeat the
+             packets the device already has: send only the rest. */
+          uint32_t acked;
+          if (USBH_LL_GetOutProgress(phost, MSC_Handle->OutPipe, &acked) == USBH_BUSY)
+          {
+            break;
+          }
+
+          MSC_Handle->hbot.pbuf += acked;
+          MSC_Handle->hbot.cbw.field.DataTransferLength -= acked;
+
+          if (MSC_Handle->hbot.cbw.field.DataTransferLength == 0U)
+          {
+            MSC_Handle->hbot.state = BOT_RECEIVE_CSW;
+            break;
+          }
+        }
+#endif
         /* Resend same data */
         MSC_Handle->hbot.state = BOT_DATA_OUT;
 

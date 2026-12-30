@@ -45,6 +45,7 @@ USBD_StorageTypeDef UsbDriveDevice::ops = {
 	reinterpret_cast<int8_t *>(&inquiry_data),
 	eject,
 	medium_changed,
+	direct_buffer,
 };
 
 UsbDriveDevice::UsbDriveDevice(DevDriveBlock &block) {
@@ -151,6 +152,29 @@ int8_t UsbDriveDevice::write(uint8_t lun, uint8_t *buf, uint32_t blk_addr, uint1
 	std::memcpy(mem.data() + offset, buf, bytes);
 	_block->host_wrote.store(1, std::memory_order_relaxed);
 	return USBD_OK;
+}
+
+// Zero-copy READ/WRITE: the USB core transfers to and from the drive memory
+// itself. The drive is in DDR, which has the same address for the M4 and the
+// OTG DMA, and the A7 cleans and invalidates its caches around handing the
+// drive over, as it does for the copying path.
+uint8_t *UsbDriveDevice::direct_buffer(uint8_t lun, uint32_t blk_addr, uint32_t blk_len, uint8_t is_write) {
+	if (lun != 0 || !_block || !_block->is_present())
+		return nullptr;
+
+	auto mem = _block->memory();
+	const uint32_t offset = blk_addr * DevDriveBlockSize;
+	const uint32_t bytes = blk_len * DevDriveBlockSize;
+	if (mem.empty() || offset + bytes > mem.size())
+		return nullptr;
+
+	auto *buf = mem.data() + offset;
+	if (reinterpret_cast<uintptr_t>(buf) & 3u)
+		return nullptr; // DMA needs word alignment; fall back to copying
+
+	if (is_write)
+		_block->host_wrote.store(1, std::memory_order_relaxed);
+	return buf;
 }
 
 int8_t UsbDriveDevice::get_max_lun() {

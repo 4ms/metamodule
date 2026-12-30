@@ -43,6 +43,9 @@ struct FullscreenGraphicPage : PageBase {
 
 		auto [width_mm, height_mm] = *args.element_mm;
 		display.show(*patch, *args.module_id, args.element_indices->light_idx, width_mm, height_mm);
+
+		// Draw on the first update(), regardless of the throttle amount
+		draw_throttle_ctr = settings.module_view.graphic_screen_throttle;
 	}
 
 	void update() final {
@@ -50,7 +53,11 @@ struct FullscreenGraphicPage : PageBase {
 			page_list.request_last_page();
 		}
 
-		display.draw();
+		// Note: show_graphic_screens is ignored, since the user explicitly opened this display
+		if (display.is_showing() && ++draw_throttle_ctr >= settings.module_view.graphic_screen_throttle) {
+			draw_throttle_ctr = 0;
+			display.draw();
+		}
 	}
 
 	void blur() final {
@@ -66,6 +73,7 @@ struct FullscreenGraphicPage : PageBase {
 private:
 	lv_obj_t *screen;
 	FullscreenDisplay display;
+	unsigned draw_throttle_ctr = 0;
 };
 
 } // namespace MetaModule

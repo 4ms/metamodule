@@ -132,6 +132,7 @@ typedef struct
   BOT_CSWTypeDef             csw;
   uint8_t                    Reserved2[3];
   uint8_t                    *pbuf;
+  uint32_t                   xfer_len; /* MetaModule: bytes in the data stage URB in flight (DMA mode) */
 }
 BOT_HandleTypeDef;
 

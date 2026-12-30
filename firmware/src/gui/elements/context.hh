@@ -27,10 +27,11 @@ struct GuiElement {
 	}
 };
 
-// Element and its context in a patch, drawn on the screen
+// Element and its context in a patch, drawn on the screen.
+// Owns a copy of the element, since a module's element table can be replaced while it's drawn.
 struct DrawnElement {
 	GuiElement gui_element;
-	const Element &element;
+	const Element element;
 };
 
 } // namespace MetaModule

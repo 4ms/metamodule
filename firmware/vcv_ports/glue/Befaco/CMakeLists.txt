@@ -91,5 +91,13 @@ set_source_files_properties(${BEFACO_DIR}/src/AxBC.cpp
                             PROPERTIES COMPILE_OPTIONS
                             "$<$<CXX_COMPILER_ID:GNU>:-Wno-free-nonheap-object>")
 
+set_source_files_properties(${BEFACO_DIR}/src/random8_core/Random8Core.cpp
+                            PROPERTIES COMPILE_OPTIONS
+                            "$<$<CXX_COMPILER_ID:GNU>:-Wno-sign-compare>")
+
+set_source_files_properties(${BEFACO_DIR}/src/Random8.cpp
+                            PROPERTIES COMPILE_OPTIONS
+                            "$<$<CXX_COMPILER_ID:GNU>:-Wno-sign-compare;-Wno-deprecated>")
+
 # set_property(TARGET BefacoLibrary PROPERTY METAMODULE_DISABLE_IPO TRUE)
 set_property(TARGET BefacoLibrary PROPERTY CXX_STANDARD 23)

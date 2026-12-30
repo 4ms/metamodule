@@ -248,7 +248,22 @@ USBH_StatusTypeDef USBH_LL_DeInit(USBH_HandleTypeDef *phost) {
  * @retval USBH Status
  */
 USBH_StatusTypeDef USBH_LL_Start(USBH_HandleTypeDef *phost) {
-	HAL_HCD_Start((HCD_HandleTypeDef *)phost->pData);
+	auto hhcd = (HCD_HandleTypeDef *)phost->pData;
+
+	// A channel still enabled: reset the core, for a clean start with nothing queued
+	uint32_t USBx_BASE = (uint32_t)hhcd->Instance;
+	for (uint32_t ch = 0; ch < hhcd->Init.Host_channels; ch++) {
+		if (USBx_HC(ch)->HCCHAR & USB_OTG_HCCHAR_CHENA) {
+			HAL_HCD_Init(hhcd);
+			// The reset clears the port state: a device that is still attached is seen
+			// again once the port is powered, as at the first start
+			phost->device.is_connected = 0U;
+			phost->device.PortEnabled = 0U;
+			break;
+		}
+	}
+
+	HAL_HCD_Start(hhcd);
 	return USBH_OK;
 }
 
@@ -308,6 +323,12 @@ USBH_StatusTypeDef USBH_LL_ResetPort(USBH_HandleTypeDef *phost) {
  */
 uint32_t USBH_LL_GetLastXferSize(USBH_HandleTypeDef *phost, uint8_t pipe) {
 	return HAL_HCD_HC_GetXferCount((HCD_HandleTypeDef *)phost->pData, pipe);
+}
+
+USBH_StatusTypeDef USBH_LL_GetOutProgress(USBH_HandleTypeDef *phost, uint8_t pipe, uint32_t *acked) {
+	if (HAL_HCD_HC_GetOutProgress((HCD_HandleTypeDef *)phost->pData, pipe, acked) == HAL_OK)
+		return USBH_OK;
+	return USBH_BUSY;
 }
 
 /**

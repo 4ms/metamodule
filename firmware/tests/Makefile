@@ -22,6 +22,8 @@ TEST_SOURCES += $(wildcard $(RYMLDIR)/ext/c4core/src/c4/*.cpp)
 TEST_SOURCES += src/fs/time_convert.cc
 TEST_SOURCES += src/fs/helpers.cc
 TEST_SOURCES += src/fs/syscall/fs_syscall_proxy.cc
+TEST_SOURCES += lib/fatfs/source/ff.c
+TEST_SOURCES += lib/fatfs/source/ffunicode.c
 TEST_SOURCES += src/user_settings/settings_parse.cc
 TEST_SOURCES += src/user_settings/settings_serialize.cc
 TEST_SOURCES += src/fw_update/hash/md5_hash.h
@@ -82,6 +84,8 @@ $(BUILDDIR)/src/fs/helpers.o:               CXXFLAGS += -Isrc/fs -Isrc/fs/fatfs 
 $(BUILDDIR)/tests/split_volume_tests.o:      CXXFLAGS += -Isrc/fs -Isrc/fs/fatfs -Ilib/fatfs/source
 $(BUILDDIR)/src/fs/syscall/fs_syscall_proxy.o: CXXFLAGS += -Isrc/fs -Isrc/fs/fatfs -Ilib/fatfs/source
 $(BUILDDIR)/tests/fs_syscall_proxy_tests.o:  CXXFLAGS += -Isrc/fs -Isrc/fs/fatfs -Ilib/fatfs/source
+$(BUILDDIR)/tests/fatfs_dir_clear_tests.o:    CXXFLAGS += -Isrc/fs/fatfs -Ilib/fatfs/source
+$(BUILDDIR)/lib/fatfs/source/%.o:             CFLAGS += -Isrc/fs/fatfs -Ilib/fatfs/source -Wall -g -O0
 
 ### Boilerplate below here:
 

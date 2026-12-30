@@ -1,0 +1,127 @@
+PatchData:
+  patch_name: MetaMIDI Tester
+  description: 'Patch DIN5 Out to TRS In: should see yellow triangle on Scope module.\nPatch TRS Out to DIN5 In: should see blue sine-like wave on Scope module when switch is set to B, and steady voltage when switch is set to A.'
+  module_slugs:
+    0: HubMedium
+    1: 'RackCore:Scope'
+    2: 'RackCore:CV-CC'
+    3: 'RackCore:CV-CC'
+    4: 'RackCore:MIDICCToCVInterface'
+    5: 'RackCore:MIDICCToCVInterface'
+    6: '4msCompany:MultiLFO'
+  int_cables:
+    - out:
+        module_id: 6
+        jack_id: 2
+      ins:
+        - module_id: 2
+          jack_id: 0
+    - out:
+        module_id: 4
+        jack_id: 0
+      ins:
+        - module_id: 1
+          jack_id: 0
+    - out:
+        module_id: 6
+        jack_id: 3
+      ins:
+        - module_id: 3
+          jack_id: 0
+    - out:
+        module_id: 5
+        jack_id: 0
+      ins:
+        - module_id: 1
+          jack_id: 1
+  mapped_ins: []
+  mapped_outs: []
+  static_knobs:
+    - module_id: 1
+      param_id: 0
+      value: 0
+    - module_id: 1
+      param_id: 1
+      value: 0.5
+    - module_id: 1
+      param_id: 2
+      value: 0
+    - module_id: 1
+      param_id: 3
+      value: 0.5
+    - module_id: 1
+      param_id: 4
+      value: 0.5
+    - module_id: 1
+      param_id: 5
+      value: 0
+    - module_id: 1
+      param_id: 6
+      value: 0.5
+    - module_id: 1
+      param_id: 7
+      value: 1
+    - module_id: 6
+      param_id: 0
+      value: 0.5
+    - module_id: 6
+      param_id: 1
+      value: 0
+    - module_id: 6
+      param_id: 2
+      value: 0.5
+    - module_id: 6
+      param_id: 3
+      value: 0
+  mapped_knobs:
+    - name: Knob Set 1
+      set: []
+  midi_maps:
+    name: MIDI
+    set: []
+  midi_poly_num: 1
+  midi_poly_num_setting: 0
+  midi_poly_mode: 0
+  midi_pitchwheel_range: 1
+  mapped_lights: []
+  vcvModuleStates:
+    - module_id: 2
+      data: |-
+        {"ccs":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16],"midi":{"driver":0,"deviceName":"DIN5","channel":0}}
+    - module_id: 3
+      data: |-
+        {"ccs":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16],"midi":{"driver":0,"deviceName":"TRS","channel":0}}
+    - module_id: 4
+      data: |-
+        {"ccs":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16],"values":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,37,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"midi":{"driver":0,"deviceName":"TRS","channel":-1},"smooth":true,"mpeMode":false,"lsbMode":false}
+    - module_id: 5
+      data: |-
+        {"ccs":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16],"values":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"midi":{"driver":0,"deviceName":"DIN5","channel":-1},"smooth":true,"mpeMode":false,"lsbMode":false}
+  suggested_samplerate: 0
+  suggested_blocksize: 0
+  bypassed_modules: []
+  module_aliases:
+    - module_id: 4
+      alias_name: TRS In
+    - module_id: 3
+      alias_name: TRS Out
+    - module_id: 2
+      alias_name: DIN5 Out
+    - module_id: 5
+      alias_name: DIN5 In
+  module_cores:
+    - 0
+    - 0
+    - 1
+    - 1
+    - 0
+    - 0
+    - 1
+  module_loads:
+    - 0
+    - 17886
+    - 5996
+    - 5535
+    - 17187
+    - 16816
+    - 5250

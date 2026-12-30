@@ -26,8 +26,15 @@
 #include "usbd_msc.h"
 #include "usbd_video.h"
 #include <algorithm>
+#include <cstring>
 
 PCD_HandleTypeDef hpcd;
+
+// EP0 IN with DMA: descriptors and other replies can sit at any byte address,
+// and the core's DMA reads whole words from a word-aligned address. EP0 sends
+// at most one max-size packet per transfer (USB_EP0StartXfer), and the device
+// core keeps its own pointer for the next one, so one packet is enough.
+static uint32_t ep0_in_bounce[USB_MAX_EP0_SIZE / 4];
 
 /**
  * @brief  Initializes the PCD MSP.
@@ -263,11 +270,10 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev) {
 	hpcd.Init.dev_endpoints = 9;
 	hpcd.Init.use_dedicated_ep1 = 0;
 
-	/* Be aware that enabling DMA mode will result in data being sent only by
-	 * multiple of 4 packet sizes. This is due to the fact that USB DMA does not
-	 * allow sending data from non word-aligned addresses. For this specific
-	 * application, it is advised to not enable this option unless required. */
-	hpcd.Init.dma_enable = 1;
+	// Buffer DMA: the core moves packets between its FIFOs and memory itself.
+	// Until the HAL's CID test was patched out (stm32mp1xx_hal_pcd.c) this was
+	// silently forced to 0. Buffers must be word-aligned: see USBD_LL_Transmit.
+	hpcd.Init.dma_enable = USB_OTG_DMA;
 	hpcd.Init.low_power_enable = 0;
 	hpcd.Init.lpm_enable = 0;
 	hpcd.Init.phy_itface = USB_OTG_HS_EMBEDDED_PHY;
@@ -415,7 +421,15 @@ USBD_StatusTypeDef USBD_LL_SetUSBAddress(USBD_HandleTypeDef *pdev, uint8_t dev_a
  * @param  size: Data size
  * @retval USBD Status
  */
+// With DMA, every buffer given to the core must be word-aligned. EP0 IN is
+// bounced (descriptors can be anywhere); the class buffers of the other
+// endpoints must be aligned by the classes themselves.
 USBD_StatusTypeDef USBD_LL_Transmit(USBD_HandleTypeDef *pdev, uint8_t ep_addr, uint8_t *pbuf, uint32_t size) {
+	if (USB_OTG_DMA && size > 0 && (ep_addr & 0x7FU) == 0 && ((uintptr_t)pbuf & 3U) != 0) {
+		const uint32_t n = std::min<uint32_t>(size, sizeof(ep0_in_bounce));
+		std::memcpy(ep0_in_bounce, pbuf, n);
+		pbuf = reinterpret_cast<uint8_t *>(ep0_in_bounce);
+	}
 	HAL_PCD_EP_Transmit((PCD_HandleTypeDef *)pdev->pData, ep_addr, pbuf, size);
 	return USBD_OK;
 }

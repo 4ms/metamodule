@@ -27,12 +27,14 @@ if (NOT DEFINED METAMODULE_HEADLESS)
 	target_sources(vcv_plugin_internal PRIVATE
 		svg.cc
 		nanovg_pixbuf.cc
+		nanovg_path_renderer.cc
 		fons-wrapper.cc
 	)
 
 	set_source_files_properties(
 		svg.cc 
 		nanovg_pixbuf.cc 
+		nanovg_path_renderer.cc
 		PROPERTIES 
 		COMPILE_OPTIONS "-Wno-deprecated-enum-enum-conversion;-Wno-deprecated-anon-enum-enum-conversion;"
 	)

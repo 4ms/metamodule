@@ -47,6 +47,13 @@ extern "C" {
 #define MSC_MEDIA_PACKET             512U
 #endif /* MSC_MEDIA_PACKET */
 
+/* 4ms local addition: the most bytes moved in one transfer when the storage
+   layer hands out its memory directly (GetDirectBuffer). Also limited to 1023
+   packets, the size of the core's PKTCNT field. */
+#ifndef MSC_DIRECT_MAX_XFER
+#define MSC_DIRECT_MAX_XFER          (128U * 1024U)
+#endif /* MSC_DIRECT_MAX_XFER */
+
 #define MSC_MAX_FS_PACKET            0x40U
 #define MSC_MAX_HS_PACKET            0x200U
 
@@ -92,6 +99,13 @@ typedef struct _USBD_STORAGE
      assuming it still holds what it saw last. May be NULL. */
   int8_t (* MediumChanged)(uint8_t lun);
 
+  /* 4ms local addition: zero-copy READ/WRITE. Return the address of blk_len
+     blocks starting at blk_addr, for the USB core to transfer to or from
+     directly (word-aligned, and reachable by the OTG DMA when it is on), or
+     NULL to go through Read/Write and bot_data instead. is_write is nonzero
+     when the host is about to write the blocks. May be NULL. */
+  uint8_t *(* GetDirectBuffer)(uint8_t lun, uint32_t blk_addr, uint32_t blk_len, uint8_t is_write);
+
 } USBD_StorageTypeDef;
 
 typedef struct
@@ -110,6 +124,7 @@ typedef struct
   uint8_t                  bot_status;
   uint32_t                 bot_data_length;
   uint8_t                  bot_data[MSC_MEDIA_PACKET];
+  uint32_t                 bot_direct_len; /* 4ms: bytes of the OUT transfer in flight that go straight to the medium, 0 if into bot_data */
   USBD_MSC_BOT_CBWTypeDef  cbw;
   USBD_MSC_BOT_CSWTypeDef  csw;
 

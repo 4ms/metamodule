@@ -36,28 +36,31 @@ bool populate_element_data(Model *model, std::string const &combined_slug, CoreP
 	module->model = model;
 	module_widget->setModel(model);
 
+	// Clear the registered elements first: they must not outlive the data, even if populating fails part-way
+	if (!MetaModule::ModuleFactory::setElements(combined_slug, {}, {})) {
+		pr_err("Cannot re-register element data: %s is not a valid slug\n", combined_slug.c_str());
+		return false;
+	}
+
 	auto prev_num_elements = model->elements.size();
+	model->elements.clear();
+	model->indices.clear();
 
 	module_widget->populate_elements_indices(model);
 	model->move_strings();
 
+	// Some widgets are only added when there's a live module
+	// This isn't really a problem, since it's usually just adding a graphic display to the end of the widget tree,
+	// but worth logging here in case we see strange behavior with future plugins (i.e. radically changing widgets)
 	if (model->elements.size() != prev_num_elements) {
-		// The element vector changed size, so it might have been re-allocated, which invalidates
-		// the ModuleInfoView
 		pr_warn("Module %s: element count changed from %zu to %zu when populating with a live module\n",
 				combined_slug.c_str(),
 				prev_num_elements,
 				model->elements.size());
 	}
 
-	if (MetaModule::ModuleFactory::isValidSlug(combined_slug)) {
-		auto &info = MetaModule::ModuleFactory::getModuleInfo(combined_slug);
-		info.elements = model->elements;
-		info.indices = model->indices;
-	} else {
-		pr_err("Cannot re-register element data: %s is not a valid slug\n", combined_slug.c_str());
-		return false;
-	}
+	// This also tells the GUI to redraw any elements it copied from the previous data
+	MetaModule::ModuleFactory::setElements(combined_slug, model->elements, model->indices);
 
 	pr_trace("Populated element data for %s (%zu elements)\n", combined_slug.c_str(), model->elements.size());
 

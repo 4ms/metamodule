@@ -56,6 +56,17 @@ ElementRef ref(std::string_view token) {
 
 } // namespace
 
+TEST_CASE("DrawnElement keeps its element when the module's elements are replaced") {
+	std::vector<Element> table{named<Knob>("Knob")};
+	DrawnElement drawn{.gui_element = {}, .element = table[0]};
+
+	table[0] = named<JackInput>("Jack");
+	table.clear();
+
+	CHECK(std::holds_alternative<Knob>(drawn.element));
+	CHECK(base_element(drawn.element).short_name == "Knob");
+}
+
 TEST_CASE("Element layout: valid groups, order, and names have no errors") {
 	register_module("Valid",
 					{{"Red", {ref("Red Speed"), ref("param:1")}}},

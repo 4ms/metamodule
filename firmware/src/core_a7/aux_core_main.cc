@@ -149,7 +149,8 @@ extern "C" void aux_core_main() {
 									  [&ui] { ui.release_plugin_objects(); },
 									  [&ui](std::span<char> file_data, std::string_view name) {
 										  return ui.play_patch_file(file_data, name);
-									  }};
+									  },
+									  [&ui](std::string_view path) { return ui.load_patch_file(path); }};
 
 	while (true) {
 		ui.update_screen();

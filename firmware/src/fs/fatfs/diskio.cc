@@ -1,6 +1,7 @@
 #include "diskio.h" /* Declarations of disk functions */
 #include "disk_ops.hh"
 #include "ff.h"
+#include "ff_memory.hh"
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -74,6 +75,18 @@ extern "C" DRESULT disk_write(BYTE pdrv,		/* Physical drive nmuber to identify t
 	return _diskops[pdrv]->write(buff, sector, count);
 }
 
+#endif
+
+#if FF_USE_LFN == 3
+static constinit MetaModule::FatFsMemory ff_memory;
+
+extern "C" void *ff_memalloc(UINT msize) {
+	return ff_memory.alloc(msize);
+}
+
+extern "C" void ff_memfree(void *mblock) {
+	ff_memory.free(mblock);
+}
 #endif
 
 extern "C" DRESULT disk_ioctl(BYTE pdrv, /* Physical drive nmuber (0..) */

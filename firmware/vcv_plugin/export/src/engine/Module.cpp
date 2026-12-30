@@ -4,6 +4,7 @@
 #include "console/pr_dbg.hh"
 #include "jansson.h"
 #include "vcv_plugin/internal/nanovg_pixbuf.hh"
+#include "vcv_plugin/internal/rack_graphic_display.hh"
 #include <array>
 #include <context.hpp>
 #include <engine/Engine.hpp>
@@ -16,10 +17,61 @@ struct Module::Internal {
 	struct Display {
 		rack::widget::Widget *widget{};
 		rack::app::ModuleWidget::DrawArgs args{};
-		std::span<uint32_t> pix_buffer;
+		bool step_only{};
 	};
 
 	std::map<int, Display> displays;
+
+	static widget::Widget *find_widget(Module const &module, int display_id) {
+		if (!module.module_widget)
+			return nullptr;
+
+		for (auto &gr : module.module_widget->get_drawable_widgets()) {
+			if (gr.element_idx == (unsigned)display_id)
+				return gr.widget;
+		}
+		return nullptr;
+	}
+
+	static uint32_t calc_px_per_3U(widget::Widget const &widget, unsigned width) {
+		auto boxwidth = std::abs(widget.box.getWidth());
+
+		// FIXME: this is a round-about way to determine pp3u (and is off by a little bit)
+		uint32_t box_px = MetaModule::svgpx_to_pngpx(boxwidth, 240);
+		uint32_t px_per_3U = box_px != 0 ? std::round((float)width / box_px * 240) : 180;
+
+		if (px_per_3U < 180) {
+			pr_err("Module::show_graphic_display(): pp3=%u, width=%u box.getWidth()=%f\n",
+				   px_per_3U,
+				   width,
+				   widget.box.getWidth());
+		}
+
+		return px_per_3U;
+	}
+
+	Display &show_display(int display_id, widget::Widget *widget, NVGcontext *vg) {
+		// In case it's already being shown
+		hide_display(display_id);
+
+		auto &disp = displays[display_id];
+		disp.widget = widget;
+		disp.args.vg = vg;
+		disp.args.fb = nullptr;
+		disp.step_only = (vg == nullptr);
+		return disp;
+	}
+
+	void hide_display(int display_id) {
+		if (auto entry = displays.find(display_id); entry != displays.end()) {
+			auto &disp = entry->second;
+			if (disp.args.vg) {
+				pr_trace("rack hide_graphic_display(): delete NVGcontext %p\n", disp.args.vg);
+				nvgDeletePixelBufferContext(disp.args.vg);
+				disp.args.vg = nullptr;
+			}
+		}
+	}
 };
 
 Module::Module()
@@ -250,55 +302,24 @@ bool Module::isBypassed() {
 }
 
 void Module::show_graphic_display(int display_id, std::span<uint32_t> pix_buffer, unsigned width, lv_obj_t *canvas) {
-	auto find_widget = [&] -> widget::Widget * {
-		auto graphics = module_widget->get_drawable_widgets();
-		for (auto &gr : graphics) {
-			if (gr.element_idx == (unsigned)display_id)
-				return gr.widget;
-		}
-		return nullptr;
-	};
-
-	if (auto widget = find_widget()) {
-		if (pix_buffer.size()) {
-			auto height = pix_buffer.size() / width;
-
-			auto boxwidth = std::abs(widget->box.getWidth());
-
-			// FIXME: this is a round-about way to determine pp3u (and is off by a little bit)
-			uint32_t box_px = MetaModule::svgpx_to_pngpx(boxwidth, 240);
-			uint32_t px_per_3U = box_px != 0 ? std::round((float)width / box_px * 240) : 180;
-
-			if (px_per_3U < 180) {
-				pr_err("Module::show_graphic_display(): pp3=%u, width=%u box.getWidth()=%f\n",
-					   px_per_3U,
-					   width,
-					   widget->box.getWidth());
-			}
-
-			auto &disp = internal->displays[display_id];
-			disp.widget = widget;
-			disp.pix_buffer = pix_buffer;
-			disp.args.vg = nvgCreatePixelBufferContext(canvas, pix_buffer, width, px_per_3U);
-			disp.args.fb = nullptr;
-
-			pr_trace("rack show_graphic_display(): id:%d canvas at %d, %d (%u x %u, 3u=%u)\n",
-					 display_id,
-					 MetaModule::svgpx_to_pngpx(widget->box.pos.x),
-					 MetaModule::svgpx_to_pngpx(widget->box.pos.y),
-					 width,
-					 height,
-					 px_per_3U);
-
-			pr_trace(" -- Create NVGContext %p buffer %p\n", disp.args.vg, pix_buffer.data());
-		} else {
-			auto &disp = internal->displays[display_id];
-			disp.widget = widget;
-			disp.pix_buffer = std::span<uint32_t>{};
-			pr_dbg("rack::Module::show_graphic_display(): step()-only display id:%u\n", display_id);
-		}
-	} else {
+	auto widget = Internal::find_widget(*this, display_id);
+	if (!widget) {
 		pr_warn("rack::Module::show_graphic_display() could not find widget (id: %d, w: %u)\n", display_id, width);
+		return;
+	}
+
+	if (pix_buffer.size() && width) {
+		auto px_per_3U = Internal::calc_px_per_3U(*widget, width);
+		internal->show_display(display_id, widget, nvgCreatePixelBufferContext(canvas, pix_buffer, width, px_per_3U));
+
+		pr_trace("rack show_graphic_display(): id:%d (%u x %zu, 3u=%u)\n",
+				 display_id,
+				 width,
+				 pix_buffer.size() / width,
+				 px_per_3U);
+	} else {
+		internal->show_display(display_id, widget, nullptr);
+		pr_dbg("rack::Module::show_graphic_display(): step()-only display id:%u\n", display_id);
 	}
 }
 
@@ -308,7 +329,7 @@ bool Module::draw_graphic_display(int display_id) {
 		auto &disp = entry->second;
 
 		// Non-drawable item: just call step()
-		if (disp.pix_buffer.size() == 0) {
+		if (disp.step_only) {
 			disp.widget->step();
 			return true;
 		}
@@ -320,8 +341,8 @@ bool Module::draw_graphic_display(int display_id) {
 			return false;
 
 		rack::contextGet()->window->vg = disp.args.vg;
-		std::ranges::fill(disp.pix_buffer, 0);
 
+		nvgBeginRecordedFrame(disp.args.vg);
 		nvgBeginFrame(disp.args.vg, disp.widget->box.getWidth(), disp.widget->box.getHeight(), 1);
 
 		disp.args.clipBox = disp.widget->getBox().zeroPos();
@@ -339,7 +360,8 @@ bool Module::draw_graphic_display(int display_id) {
 
 		nvgEndFrame(disp.args.vg);
 
-		return true;
+		// Text is not included in this: labels are LVGL objects, which redraw themselves when changed
+		return nvgCommitRecordedFrame(disp.args.vg);
 	} else {
 		pr_err("cannot find display %d\n", display_id);
 		return false;
@@ -347,14 +369,47 @@ bool Module::draw_graphic_display(int display_id) {
 }
 
 void Module::hide_graphic_display(int display_id) {
-	if (auto entry = internal->displays.find(display_id); entry != internal->displays.end()) {
-		auto &disp = entry->second;
-		if (disp.pix_buffer.size() && disp.args.vg) {
-			pr_trace("rack hide_graphic_display(): call nvgDeletePixelBufferContext(NVGcontext %p)\n", disp.args.vg);
-			nvgDeletePixelBufferContext(disp.args.vg);
-			disp.args.vg = nullptr;
-		}
-	}
+	internal->hide_display(display_id);
 }
 
 } // namespace rack::engine
+
+namespace MetaModule::NanoVG
+{
+
+static bool draws_own_pixels(rack::engine::Module *module) {
+#if defined(__GNUC__) && !defined(__clang__)
+	// See if the module overrides the functions that use the pixel buffer.
+	// This uses a GCC extension, so for simulator we just assume it does not.
+	// See https://gcc.gnu.org/onlinedocs/gcc/Bound-member-functions.html
+	using rack::engine::Module;
+	return (void *)(module->*(&Module::show_graphic_display)) != (void *)(&Module::show_graphic_display) ||
+		   (void *)(module->*(&Module::draw_graphic_display)) != (void *)(&Module::draw_graphic_display);
+#else
+	return false;
+#endif
+}
+
+std::shared_ptr<PathRenderer> show_bufferless_graphic_display(
+	CoreProcessor *core_module, int display_id, unsigned width, unsigned height, lv_obj_t *canvas) {
+
+	using rack::engine::Module;
+
+	auto module = dynamic_cast<Module *>(core_module);
+	if (!module || !width || !height || draws_own_pixels(module))
+		return nullptr;
+
+	auto widget = Module::Internal::find_widget(*module, display_id);
+	if (!widget)
+		return nullptr;
+
+	auto px_per_3U = Module::Internal::calc_px_per_3U(*widget, width);
+	auto vg = nvgCreateBufferlessContext(canvas, width, height, px_per_3U);
+	if (!vg)
+		return nullptr;
+
+	module->internal->show_display(display_id, widget, vg);
+	return nvgGetPathRenderer(vg);
+}
+
+} // namespace MetaModule::NanoVG
