@@ -120,9 +120,12 @@ def load(dbg, path, addr, size):
     # Clean the caches to DDR: the load bypasses them, and nothing must write back over it later
     dbg.cmd('CACHE.FLUSH DC')
     dbg.cmd('CACHE.FLUSH L2')
+    dbg.cmd('SYSTEM.OPTION.DUALPORT ON')
+    dbg.cmd('SYSTEM.MEMACCESS.DAP')
     print(f'Loading {path} ({size} bytes) at {addr:#x}')
     start = time.time()
-    dbg.cmd(f'Data.LOAD.Binary "{path}" ENAHB:{addr:#x}')
+    # dbg.cmd(f'Data.LOAD.Binary "{path}" ENAHB:{addr:#x}')
+    dbg.cmd(f'Data.LOAD.Binary "{path}" {addr:#x}')
     secs = time.time() - start
     print(f'Loaded in {secs:.1f}s ({size / secs / 1024:.0f} KiB/s)')
 
