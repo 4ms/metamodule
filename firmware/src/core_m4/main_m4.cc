@@ -71,7 +71,8 @@ int main() {
 	ModuleFSMessageHandler module_fs_messages{
 		SharedMemoryS::ptrs.icc_modulefs_message_core0, SharedMemoryS::ptrs.icc_modulefs_message_core1, sd.get_ops()};
 
-	WifiInterface::init(&fs_messages.get_patch_storage());
+	WifiInterface::init(
+		&fs_messages.get_patch_storage(), SharedMemoryS::ptrs.param_block, SharedMemoryS::ptrs.wifi_live);
 	WifiInterface::start();
 
 	// From here on, this core's printf() is buffered and drained asynchronously
