@@ -57,8 +57,8 @@ public:
 		}
 	}
 
-	void draw() {
-		display.draw();
+	void draw(unsigned throttle) {
+		display.draw(throttle);
 	}
 
 	bool is_visible() const {

@@ -502,7 +502,8 @@ public:
 		if (!idle_display_overlay.is_showing(*idle_display))
 			show_idle_display(*idle_display);
 
-		idle_display_overlay.draw();
+		// Same throttle setting as the full-screen display page
+		idle_display_overlay.draw(info.settings.module_view.graphic_screen_throttle);
 	}
 
 	void show_idle_display(ResolvedIdleDisplay const &idle_display) {

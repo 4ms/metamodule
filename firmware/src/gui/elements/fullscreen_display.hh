@@ -46,11 +46,20 @@ public:
 		drawer = std::make_unique<DynamicDisplayDrawer>(patch_playloader, module_id);
 		add_base_module(patch, module_id);
 		drawer->add_display(light_idx, width_mm, height_mm, canvas);
+
+		draw_on_next_update = true;
 	}
 
-	void draw() {
+	// Call this on every GUI update: it draws once every `throttle` calls.
+	// The first call after show() always draws.
+	void draw(unsigned throttle) {
 		if (!drawer)
 			return;
+
+		if (++throttle_ctr < throttle && !draw_on_next_update)
+			return;
+		throttle_ctr = 0;
+		draw_on_next_update = false;
 
 		if (!prepared) {
 			drawer->prepare(parent);
@@ -90,6 +99,8 @@ private:
 	lv_obj_t *base_canvas;
 	std::unique_ptr<DynamicDisplayDrawer> drawer{};
 	bool prepared = false;
+	bool draw_on_next_update = false;
+	unsigned throttle_ctr = 0;
 };
 
 } // namespace MetaModule
