@@ -310,9 +310,9 @@ public:
 
 		auto res = f_write(&fil, buffer.data(), buffer.size_bytes(), &bytes_written);
 
-		f_close(&fil);
+		auto close_res = f_close(&fil);
 
-		if (res != FR_OK) {
+		if (res != FR_OK || close_res != FR_OK) {
 			pr_err("Failed to write %.*s on %.3s\n", (int)filename.size(), filename.data(), _fatvol);
 			return 0;
 		}

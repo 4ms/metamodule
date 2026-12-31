@@ -32,11 +32,21 @@ struct FakeM4 {
 	static inline int timeout_on_call = -1;
 	static inline int diskerr_on_call = -1;
 
+	// Number of Close requests seen since reset()
+	static inline int close_calls = 0;
+
+	// How the M4 answers Close requests
+	static inline FRESULT close_result = FR_OK;
+	static inline bool close_times_out = false;
+
 	static void reset() {
 		read_calls = 0;
 		max_request = 0;
 		timeout_on_call = -1;
 		diskerr_on_call = -1;
+		close_calls = 0;
+		close_result = FR_OK;
+		close_times_out = false;
 	}
 };
 
@@ -75,6 +85,16 @@ struct FsProxy {
 				read->bytes_read = num_bytes;
 				read->res = FR_OK;
 			}
+		}
+
+		if (auto *open = std::get_if<IntercoreModuleFS::Open>(&msg))
+			open->res = FR_OK;
+
+		if (auto *close = std::get_if<IntercoreModuleFS::Close>(&msg)) {
+			FakeM4::close_calls++;
+			if (FakeM4::close_times_out)
+				return {};
+			close->res = FakeM4::close_result;
 		}
 
 		if (auto *response = std::get_if<ResponseT>(&msg))

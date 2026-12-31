@@ -14,7 +14,7 @@ public:
 	~FsSyscallProxy();
 
 	bool open(std::string_view path, FIL *fil, uint8_t mode);
-	int close(FIL *fil);
+	bool close(FIL *fil);
 	uint64_t seek(FIL *fil, int offset, int whence);
 	std::optional<size_t> read(FIL *fil, std::span<char> buffer);
 

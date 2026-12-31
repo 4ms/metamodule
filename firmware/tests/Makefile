@@ -22,6 +22,9 @@ TEST_SOURCES += $(wildcard $(RYMLDIR)/ext/c4core/src/c4/*.cpp)
 TEST_SOURCES += src/fs/time_convert.cc
 TEST_SOURCES += src/fs/helpers.cc
 TEST_SOURCES += src/fs/syscall/fs_syscall_proxy.cc
+TEST_SOURCES += src/fs/syscall/filesystem.cc
+TEST_SOURCES += src/fs/syscall/filedesc_manager.cc
+TEST_SOURCES += src/fs/fatfs/delete_node.cc
 TEST_SOURCES += lib/fatfs/source/ff.c
 TEST_SOURCES += lib/fatfs/source/ffunicode.c
 TEST_SOURCES += src/user_settings/settings_parse.cc
@@ -84,6 +87,14 @@ $(BUILDDIR)/src/fs/helpers.o:               CXXFLAGS += -Isrc/fs -Isrc/fs/fatfs 
 $(BUILDDIR)/tests/split_volume_tests.o:      CXXFLAGS += -Isrc/fs -Isrc/fs/fatfs -Ilib/fatfs/source
 $(BUILDDIR)/src/fs/syscall/fs_syscall_proxy.o: CXXFLAGS += -Isrc/fs -Isrc/fs/fatfs -Ilib/fatfs/source
 $(BUILDDIR)/tests/fs_syscall_proxy_tests.o:  CXXFLAGS += -Isrc/fs -Isrc/fs/fatfs -Ilib/fatfs/source
+$(BUILDDIR)/tests/filesystem_close_tests.o:  CXXFLAGS += -Isrc/fs -Isrc/fs/fatfs -Ilib/fatfs/source
+$(BUILDDIR)/src/fs/fatfs/delete_node.o:      CXXFLAGS += -Isrc/fs -Isrc/fs/fatfs -Ilib/fatfs/source
+# The SDK's dirent.h must be found before the host's, which defines a conflicting DIR
+$(BUILDDIR)/src/fs/syscall/file%.o: CXXFLAGS := -Imetamodule-plugin-sdk/core-interface/filesystem $(CXXFLAGS) -Isrc/fs -Isrc/fs/fatfs -Ilib/fatfs/source
+ifeq ($(shell uname),Darwin)
+# macOS has other names for the POSIX timestamp fields of struct stat
+$(BUILDDIR)/src/fs/syscall/filesystem.o: CXXFLAGS += -Dst_mtim=st_mtimespec -Dst_ctim=st_ctimespec -Dst_atim=st_atimespec
+endif
 $(BUILDDIR)/tests/fatfs_dir_clear_tests.o:    CXXFLAGS += -Isrc/fs/fatfs -Ilib/fatfs/source
 $(BUILDDIR)/lib/fatfs/source/%.o:             CFLAGS += -Isrc/fs/fatfs -Ilib/fatfs/source -Wall -g -O0
 
