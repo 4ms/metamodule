@@ -172,16 +172,24 @@ int read(int fd, char *ptr, int len) {
 int close(int fd) {
 	if (auto file = FileDescManager::filedesc(fd)) {
 
+		bool closed = true;
+
 		if (file->vol == Volume::RamDisk && mRamdisk) {
 			mRamdisk->close(file->fatfil);
 		}
 
 		else if (file->vol == Volume::USB || file->vol == Volume::SDCard)
 		{
-			fs_proxy.close(file->fatfil);
+			closed = fs_proxy.close(file->fatfil);
 		}
 
+		// Free the descriptor even if FatFS failed to close the file (e.g. the disk was removed)
 		FileDescManager::dealloc_file(fd);
+
+		if (!closed) {
+			errno = EIO;
+			return -1;
+		}
 
 		return 0;
 	}

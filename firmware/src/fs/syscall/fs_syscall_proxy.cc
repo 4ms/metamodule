@@ -125,7 +125,7 @@ std::optional<size_t> FsSyscallProxy::read(FIL *fil, std::span<char> buffer) {
 	return total_read;
 }
 
-int FsSyscallProxy::close(FIL *fil) {
+bool FsSyscallProxy::close(FIL *fil) {
 	auto msg = IntercoreModuleFS::Close{
 		.fil = *fil,
 	};
@@ -138,7 +138,7 @@ int FsSyscallProxy::close(FIL *fil) {
 	}
 
 	pr_err("Failed to send close request\n");
-	return -1;
+	return false;
 }
 
 bool FsSyscallProxy::stat(std::string_view path, FILINFO *info) {
