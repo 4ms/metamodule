@@ -19,6 +19,7 @@ enum class DevDriveCommand : uint32_t {
 	Mount,	   // put the medium back
 	Status,	   // report to the console
 	LoadPatch, // open the patch file at the path in arg and play it
+	CpuLoad,   // report the live CPU load of the playing patch, per module
 };
 
 // Handoff of the developer-mode USB drive between the cores.

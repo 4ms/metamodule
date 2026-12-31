@@ -164,6 +164,19 @@ public:
 		return pd.module_cores;
 	}
 
+	// The core (0 or 1) running a module, as split by the load balancer
+	std::optional<unsigned> core_of_module(unsigned module_id) const {
+		for (unsigned core = 0; core < core_balancer.cores.parts.size(); core++) {
+			if (std::ranges::find(core_balancer.cores.parts[core], module_id) != core_balancer.cores.parts[core].end())
+				return core;
+		}
+		return std::nullopt;
+	}
+
+	std::string_view module_slug(unsigned module_id) const {
+		return module_id < pd.module_slugs.size() ? std::string_view{pd.module_slugs[module_id]} : std::string_view{};
+	}
+
 	std::vector<uint32_t> const &get_module_loads() const {
 		return pd.module_loads;
 	}

@@ -13,6 +13,7 @@ class LiveLoadMeter {
 public:
 	static constexpr unsigned MaxCores = 2;
 	static constexpr unsigned MaxModules = MAX_MODULES_IN_PATCH;
+	static constexpr unsigned NumCategories = 9; // overhead, mappings, sync, cables, modules on each core, ...
 
 	// All loads are percent of the audio block period, in tenths of a percent
 	// (e.g. 123 => 12.3%)
@@ -110,6 +111,12 @@ public:
 		last_core2_total = core2_total;
 		last_core2_cables = core2_cables_now;
 
+		// Unsmoothed running totals, for averages over a longer time (totals())
+		for (auto i = 0u; i < NumCategories; i++)
+			category_ticks_total[i].store(category_ticks_total[i].load(std::memory_order_relaxed) + ticks[i],
+										  std::memory_order_relaxed);
+		last_period_ticks.store(period_ticks, std::memory_order_relaxed);
+
 		frame_loop_ticks = 0;
 		update_patch_ticks = 0;
 		core1_module_ticks = 0;
@@ -205,6 +212,61 @@ public:
 		return published;
 	}
 
+	// Unsmoothed running totals. Two of them, taken some time apart, give the
+	// average load over that time (average()), unlike get(), whose smoothing
+	// follows only the last 20 blocks or so. Per-module times are added only
+	// while detailed() is on.
+	struct Totals {
+		uint32_t blocks;
+		uint32_t period_ticks;
+		std::array<uint32_t, NumCategories> categories;
+		std::array<uint32_t, MaxModules> modules;
+	};
+
+	Totals totals() const {
+		Totals t{.blocks = blocks_total.load(std::memory_order_relaxed),
+				 .period_ticks = last_period_ticks.load(std::memory_order_relaxed),
+				 .categories = {},
+				 .modules = {}};
+		for (auto i = 0u; i < NumCategories; i++)
+			t.categories[i] = category_ticks_total[i].load(std::memory_order_relaxed);
+		for (auto i = 0u; i < MaxModules; i++)
+			t.modules[i] = module_ticks_total[i].load(std::memory_order_relaxed);
+		return t;
+	}
+
+	// The average loads between two totals(), in the same units as get().
+	// Not valid if no block was finished in between.
+	static Loads average(Totals const &from, Totals const &to, unsigned num_modules) {
+		auto blocks = to.blocks - from.blocks;
+		if (blocks == 0 || to.period_ticks == 0)
+			return Loads{};
+
+		float time = (float)blocks * (float)to.period_ticks;
+		auto avg = [time](uint32_t from_ticks, uint32_t to_ticks) {
+			return to_tenths((float)(to_ticks - from_ticks) / time);
+		};
+		auto cat = [&](unsigned i) {
+			return avg(from.categories[i], to.categories[i]);
+		};
+
+		Loads loads{
+			.overhead = cat(0),
+			.mappings = cat(1),
+			.sync = cat(2),
+			.cables = cat(3),
+			.core_modules = {cat(4), cat(5)},
+			.midi = cat(6),
+			.sync2 = cat(7),
+			.core2_cables = cat(8),
+			.modules = {},
+			.valid = true,
+		};
+		for (auto i = 1u; i < std::min(num_modules, MaxModules); i++)
+			loads.modules[i] = avg(from.modules[i], to.modules[i]);
+		return loads;
+	}
+
 	// Running totals over all blocks: sampling these before and after a trial
 	// period gives the average time per block and the overrun count, for
 	// comparing arrangements
@@ -221,7 +283,6 @@ public:
 	}
 
 private:
-	static constexpr unsigned NumCategories = 9;
 	static constexpr float Alpha = 0.05f;
 
 	static uint32_t sat_sub(uint32_t a, uint32_t b) {
@@ -259,6 +320,9 @@ private:
 	std::array<float, MaxModules> module_lpf{};
 
 	std::array<float, NumCategories> lpf{};
+
+	std::array<std::atomic<uint32_t>, NumCategories> category_ticks_total{};
+	std::atomic<uint32_t> last_period_ticks{0};
 
 	Loads published{};
 };
