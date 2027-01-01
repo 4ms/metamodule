@@ -74,6 +74,8 @@ struct PageBase {
 	lv_group_t *group = nullptr;
 	lv_obj_t *screen = nullptr;
 
+	bool displays_suspended = false;
+
 	PageBase(PatchContext info, PageId id)
 		: patch_storage{info.patch_storage}
 		, patches{info.open_patch_manager}
@@ -134,6 +136,22 @@ struct PageBase {
 	}
 
 	virtual void update() {
+	}
+
+	// Stop drawing module displays, in a way that they can be prepared again later
+	virtual void release_displays() {
+	}
+
+	// A module can only draw each of its displays in one place at a time. While the Idle Display
+	// is shown on top of this page, the page must not draw any module displays.
+	void suspend_displays() {
+		displays_suspended = true;
+		release_displays();
+	}
+
+	// The page prepares its displays again the next time it draws them
+	void resume_displays() {
+		displays_suspended = false;
 	}
 
 	bool patch_is_playing(std::optional<PatchLocHash> patch_loc_hash) {

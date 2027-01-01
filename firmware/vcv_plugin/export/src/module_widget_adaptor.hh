@@ -3,7 +3,10 @@
 #include "CoreModules/elements/units.hh"
 #include "console/pr_dbg.hh"
 #include "make_element_names.hh"
+#include "util/math.hh"
+#include <algorithm>
 #include <app/ModuleWidget.hpp>
+#include <cmath>
 
 namespace MetaModule
 {
@@ -231,14 +234,21 @@ struct ModuleWidgetAdaptor {
 		if (widget) {
 			Element element = DynamicGraphicDisplay{};
 
-			if (widget->box.size.y > 400 || widget->box.size.y == 0) {
-				pr_trace("Widget graph_disp_idx %d box size.y invalid: %f\n", graphic_display_idx, widget->box.size.y);
-				widget->box.size.y = widget->parent->box.size.y - widget->box.pos.y;
-			}
-			if (widget->box.size.x > 400 || widget->box.size.x == 0) {
-				pr_trace("Widget graph_disp_idx %d box size.x invalid: %f\n", graphic_display_idx, widget->box.size.x);
-				widget->box.size.x = widget->parent->box.size.x - widget->box.pos.x;
-			}
+			// If the panel size is valid (i.e. > 1, since addModuleWidget() sets unknown sizes to 1), then:
+			// - Extend the widget's size to the panel edge if the widget size is invalid (infinite or negative).
+			// - Clip the widget's size to the panel edge if it extends past.
+			auto fix_size = [graphic_display_idx](char axis, float &size, float pos, float panel_size) {
+				const float available = panel_size > 1.f ? panel_size - pos : 0.f;
+				const bool invalid = !MathTools::is_finite_fastmath(size) || size <= 0;
+				if (invalid || (available > 0 && size > available)) {
+					const float fixed = std::max(available, 0.f);
+					pr_trace(
+						"Widget graph_disp_idx %d box size.%c: %f => %f\n", graphic_display_idx, axis, size, fixed);
+					size = fixed;
+				}
+			};
+			fix_size('x', widget->box.size.x, widget->box.pos.x, widget->parent->box.size.x);
+			fix_size('y', widget->box.size.y, widget->box.pos.y, widget->parent->box.size.y);
 
 			auto &name = temp_names.emplace_back("Display " + std::to_string(graphic_display_idx - first_graphic_idx));
 			// Set the name now, because it won't be set later

@@ -86,6 +86,21 @@ std::optional<unsigned> resolve_element_ref(std::vector<DrawnElement> const &dra
 	return std::nullopt;
 }
 
+std::string_view custom_element_name(std::string_view slug, unsigned element_idx) {
+	auto names = ModuleFactory::getElementNames(slug);
+	if (names.empty())
+		return {};
+
+	auto elements = nondrawn_elements(slug);
+
+	// First name given for an element is the one used, as in ElementLayout::build
+	for (auto const &name : names) {
+		if (resolve_element_ref(elements, name.element) == element_idx)
+			return name.name;
+	}
+	return {};
+}
+
 std::optional<unsigned> ElementLayout::find_group(ElementRef const &ref) const {
 	if (ref.kind != ElementRef::Kind::Name)
 		return std::nullopt;

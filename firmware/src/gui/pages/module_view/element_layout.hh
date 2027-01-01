@@ -46,4 +46,7 @@ std::vector<DrawnElement> nondrawn_elements(std::string_view slug);
 // Elements array, or by param/jack/light id
 std::optional<unsigned> resolve_element_ref(std::vector<DrawnElement> const &drawn_elements, ElementRef const &ref);
 
+// The custom name from plugin-mm.json for one of a module's elements, or empty if it has none
+std::string_view custom_element_name(std::string_view slug, unsigned element_idx);
+
 } // namespace MetaModule

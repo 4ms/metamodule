@@ -142,6 +142,10 @@ struct DynamicDisplayDrawer {
 				lv_obj_add_flag(disp.lv_canvas, LV_OBJ_FLAG_HIDDEN);
 				if (disp.renderer)
 					disp.renderer->detach(disp.lv_canvas);
+
+				// Text is drawn as child labels of the canvas, which the module no longer tracks:
+				// remove them so they aren't left behind if this canvas is used again
+				lv_obj_clean(disp.lv_canvas);
 			}
 			disp.renderer.reset();
 

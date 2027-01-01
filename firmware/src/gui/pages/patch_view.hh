@@ -540,6 +540,11 @@ struct PatchViewPage : PageBase {
 		update_map_ring_style();
 	}
 
+	void release_displays() override {
+		dyn_draws.clear();
+		dynamic_elements_prepared = false;
+	}
+
 	void blur() override {
 		if (rearranging) {
 			// The group is set up for re-arranging, so make sure it gets rebuilt next time
@@ -555,9 +560,7 @@ struct PatchViewPage : PageBase {
 		file_menu.hide();
 		params.text_displays.stop_watching_all();
 
-		dyn_draws.clear();
-
-		dynamic_elements_prepared = false;
+		release_displays();
 
 		lv_hide(load_meter);
 		hscroll_bar.hide();
@@ -577,8 +580,7 @@ struct PatchViewPage : PageBase {
 		// this keeps the settings menu open, so the sliders give live feedback.
 		if (drawn_rack_layout != rack_layout()) {
 			// dyn_draws point into the module canvases that redraw_patch() is about to delete
-			dyn_draws.clear();
-			dynamic_elements_prepared = false;
+			release_displays();
 			redraw_patch();
 			return;
 		}
@@ -740,7 +742,7 @@ struct PatchViewPage : PageBase {
 
 private:
 	void prepare_dynamic_elements() {
-		if (dynamic_elements_prepared)
+		if (dynamic_elements_prepared || displays_suspended)
 			return;
 
 		if (patch_playloader.is_loading_patch())
@@ -804,7 +806,8 @@ private:
 
 		if (settings.patch_view.float_loadmeter) {
 			lv_obj_set_parent(load_meter, lv_layer_sys());
-			lv_obj_move_foreground(ui_OverloadMsgLabel);
+			// Keep it under everything else on this layer (e.g. Idle Display, blank screensaver)
+			lv_obj_move_background(load_meter);
 			lv_obj_set_style_bg_opa(load_meter, LV_OPA_80, 0);
 			lv_obj_set_x(load_meter, -4);
 			lv_obj_set_y(load_meter, 4);
