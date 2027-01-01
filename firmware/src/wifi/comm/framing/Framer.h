@@ -13,7 +13,7 @@ public:
 	Framer(const Configuration_t& conf) : Configuration(conf) {}
 
 	template <typename CONTAINER, typename FUNC>
-	void send(const CONTAINER& data, const FUNC&& func)
+	void send(const CONTAINER& data, FUNC&& func)
 	{
 		func(Configuration.start);
 
@@ -31,19 +31,19 @@ public:
 	}
 
 	template <typename FUNC>
-	void sendStart(const FUNC&& func)
+	void sendStart(FUNC&& func)
 	{
 		func(Configuration.start);
 	}
 
 	template <typename FUNC>
-	void sendStop(const FUNC&& func)
+	void sendStop(FUNC&& func)
 	{
 		func(Configuration.end);
 	}
 
 	template <typename FUNC>
-	void sendPayload(uint8_t byte, const FUNC&& func)
+	void sendPayload(uint8_t byte, FUNC&& func)
 	{
 		if (byte == Configuration.start || byte == Configuration.end || byte == Configuration.escape)
 		{
